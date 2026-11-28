@@ -104,8 +104,10 @@
   async function draw(symbol, point) {
     const state = states[symbol];
     if (!point || inHistory(symbol)) return;
-    if (rendered[symbol] === point.captured_at && host.chartStates[symbol].data) return;
+    const renderKey = state.mode + ":" + point.captured_at;
+    if (rendered[symbol] === renderKey && host.chartStates[symbol].data) return;
     const epoch = ++requestEpoch[symbol];
+    host.updateNetGex?.(host.chartStates[symbol], null, [], state.mode);
     const url = `/api/live-replay/${symbol}/snapshot?captured_at=${encodeURIComponent(point.captured_at)}`;
     try {
       let data = snapshotCache[symbol].get(point.captured_at);
@@ -118,14 +120,14 @@
       }
       if (epoch !== requestEpoch[symbol] || state.selectedStamp !== point.captured_at || inHistory(symbol)) return;
       if (Date.parse(data.captured_at) !== point.time) throw new Error("Replay timestamp mismatch");
-      host.renderResult(data, host.chartStates[symbol]);
-      rendered[symbol] = point.captured_at;
+      host.renderResult(data, host.chartStates[symbol], false, {mode: state.mode, points: state.points});
+      rendered[symbol] = renderKey;
       const age = Math.max(0, Date.now() - point.time);
       byId(`chart-mode-${symbol}`).textContent = state.mode === "replay" ? "REPLAY — recorded" : "LIVE — recorded";
       byId(`chart-status-${symbol}`).textContent = `${state.mode === "replay" ? "Replaying" : "Newest capture"} ${formatET(data.captured_at)} · spot ${data.spot}${age > STALE_MS ? " · stale capture" : ""}`;
       updateControls(symbol);
     } catch (error) {
-      if (epoch === requestEpoch[symbol]) {
+      if (epoch === requestEpoch[symbol] && !inHistory(symbol)) {
         byId(`live-replay-status-${symbol}`).textContent = `Replay snapshot unavailable: ${error.message}`;
       }
     }
@@ -145,12 +147,14 @@
       const { changedSession } = state.merge(value);
       if (changedSession) {
         rendered[symbol] = null;
+        ++requestEpoch[symbol];
+        host.updateNetGex?.(host.chartStates[symbol]);
         snapshotCache[symbol].clear();
       }
       updateControls(symbol);
       const selected = state.selected();
       if (selected && state.mode === "live") {
-        if (rendered[symbol] !== selected.captured_at) await draw(symbol, selected);
+        if (rendered[symbol] !== "live:" + selected.captured_at) await draw(symbol, selected);
         else updateControls(symbol);
       }
       return value;
@@ -167,15 +171,22 @@
   function syncSymbol(symbol) {
     const historical = inHistory(symbol);
     byId(`live-replay-${symbol}`).hidden = historical;
-    if (!historical) updateControls(symbol);
+    ++requestEpoch[symbol];
+    rendered[symbol] = null;
+    if (!historical) {
+      states[symbol].goLive();
+      updateControls(symbol);
+    }
   }
 
   for (const symbol of SYMBOLS) {
     byId(`live-replay-time-${symbol}`).addEventListener("input", event => {
       clearTimeout(drawTimers[symbol]);
       requestEpoch[symbol]++;
+      rendered[symbol] = null;
       const selected = states[symbol].select(Number(event.currentTarget.value));
       updateControls(symbol);
+      host.updateNetGex?.(host.chartStates[symbol], null, [], states[symbol].mode);
       if (selected) drawTimers[symbol] = setTimeout(() => draw(symbol, selected), 60);
     });
     byId(`live-replay-live-${symbol}`).addEventListener("click", () => {

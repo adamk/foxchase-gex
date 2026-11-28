@@ -233,7 +233,8 @@ function renderChart(data, state) {
   const layout = {
     paper_bgcolor: "#2b2b2b", plot_bgcolor: "#2b2b2b",
     font: {color: "#e8e8e8", size: 12},
-    margin: {l: 72, r: 94, t: 18, b: 34},
+    autosize: true,
+    margin: {l: 62, r: 24, t: 18, b: 34},
     barmode: "overlay", bargap: GEX_BAR_GAP, showlegend: false,
     xaxis: {
       range, autorange: false, zeroline: true, zerolinecolor: "#777", zerolinewidth: 1,
@@ -247,9 +248,13 @@ function renderChart(data, state) {
     shapes,
     annotations
   };
-  Plotly.react(`gexChart-${state.symbol}`, traces, layout, {
-    displayModeBar: false, responsive: true
-  });
+  const id = `gexChart-${state.symbol}`;
+  const plot = () => Plotly.react(id, traces, layout, {displayModeBar: false, responsive: true});
+  if (typeof window !== "undefined" && window.GEXNetGex) {
+    window.GEXNetGex.queuePlot($(id), plot).catch(() => showChartError(state, "Strike chart unavailable"));
+  } else {
+    plot();
+  }
 }
 
 function formatHistoricalTime(value) {
@@ -278,11 +283,17 @@ function chartSessionId(symbol) {
   return `${sessionId}-${symbol.toLowerCase()}`;
 }
 
-function renderResult(data, state, historical = false) {
+function updateNetGex(state, data = null, points = [], mode = "live") {
+  if (typeof window !== "undefined") window.GEXNetGex?.update(state.symbol, data, points, mode);
+}
+
+function renderResult(data, state, historical = false, replay = null) {
   state.data = data;
   state.historical = historical;
   renderClassification(data, state);
   renderChart(data, state);
+  updateNetGex(state, data, historical ? state.historyTimeline : replay?.points || [],
+    historical ? "historical" : replay?.mode || "live");
   const stamp = data.captured_at || data.updated_at;
   const time = formatHistoricalTime(stamp);
   if (historical) {
@@ -311,6 +322,7 @@ async function loadGex(state) {
   if (typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol)) return;
   if (state.loadInFlight) return;
   state.loadInFlight = true;
+  const epoch = state.historyEpoch;
   $(`chart-status-${state.symbol}`).textContent =
     `loading ${state.symbol} from local Schwab connection…`;
   showChartError(state);
@@ -320,10 +332,13 @@ async function loadGex(state) {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "GEX request failed");
-    if (!(typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol)))
+    if (epoch === state.historyEpoch && !$(`history-session-${state.symbol}`)?.value &&
+        !(typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol)))
       renderResult(data, state, false);
   } catch (error) {
-    if (typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol)) return;
+    if (epoch !== state.historyEpoch || $(`history-session-${state.symbol}`)?.value ||
+        (typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol))) return;
+    updateNetGex(state);
     clearClassification(state.symbol);
     showChartError(state, error.message);
     $(`chart-status-${state.symbol}`).textContent = "not connected";
@@ -364,9 +379,13 @@ async function loadHistorySessions(state) {
 }
 
 async function loadHistoryTimeline(state) {
+  const epoch = ++state.historyEpoch;
+  ++state.snapshotEpoch;
+  state.historyTimeline = [];
+  clearTimeout(state.historyLoadTimer);
   const day = $(`history-session-${state.symbol}`).value;
+  updateNetGex(state, null, [], day ? "historical" : "live");
   if (!day) {
-    state.historyTimeline = [];
     state.historical = false;
     $(`history-time-field-${state.symbol}`).hidden = true;
     await refreshLiveState(state);
@@ -379,6 +398,7 @@ async function loadHistoryTimeline(state) {
   try {
     const response = await fetch(`/api/history/${state.symbol}/${day}/timeline`, {cache: "no-store"});
     const data = await response.json();
+    if (epoch !== state.historyEpoch) return;
     if (!response.ok) throw new Error(data.error || "historical session failed");
     state.historyTimeline = data.timeline || [];
     const slider = $(`history-time-${state.symbol}`);
@@ -388,6 +408,7 @@ async function loadHistoryTimeline(state) {
     $(`history-time-field-${state.symbol}`).hidden = state.historyTimeline.length === 0;
     await loadHistoricalSnapshot(state);
   } catch (error) {
+    if (epoch !== state.historyEpoch) return;
     clearClassification(state.symbol);
     showChartError(state, error.message);
     $(`chart-status-${state.symbol}`).textContent = "historical archive unavailable";
@@ -396,11 +417,13 @@ async function loadHistoryTimeline(state) {
 }
 
 async function loadHistoricalSnapshot(state) {
+  const epoch = ++state.snapshotEpoch;
   const day = $(`history-session-${state.symbol}`).value;
   const index = Number($(`history-time-${state.symbol}`).value || 0);
   const point = state.historyTimeline[index];
   $(`history-time-label-${state.symbol}`).textContent =
     point ? formatHistoricalTime(point.captured_at) : "";
+  updateNetGex(state, null, [], "historical");
   if (!day || !point) return;
   try {
     const response = await fetch(
@@ -408,9 +431,13 @@ async function loadHistoricalSnapshot(state) {
       {cache: "no-store"}
     );
     const data = await response.json();
+    if (epoch !== state.snapshotEpoch || day !== $(`history-session-${state.symbol}`).value ||
+        index !== Number($(`history-time-${state.symbol}`).value)) return;
     if (!response.ok) throw new Error(data.error || "historical snapshot failed");
+    if (data.captured_at !== point.captured_at) throw new Error("Historical timestamp mismatch");
     renderResult(data, state, true);
   } catch (error) {
+    if (epoch !== state.snapshotEpoch || day !== $(`history-session-${state.symbol}`).value) return;
     clearClassification(state.symbol);
     showChartError(state, error.message);
   }
@@ -571,12 +598,14 @@ const chartStates = Object.fromEntries(CHART_SYMBOLS.map(symbol => [symbol, {
   historical: false,
   historyTimeline: [],
   historyLoadTimer: null,
+  historyEpoch: 0,
+  snapshotEpoch: 0,
   loadInFlight: false,
   scale: readScale(symbol),
   autoEdge: null
 }]));
 
-if (typeof window !== "undefined") window.GEXReplayHost = { chartStates, renderResult };
+if (typeof window !== "undefined") window.GEXReplayHost = { chartStates, renderResult, updateNetGex };
 
 function boot() {
   loadOperatorAuthStatus();
@@ -607,6 +636,8 @@ function boot() {
       const index = Number($(`history-time-${symbol}`).value || 0);
       const point = state.historyTimeline[index];
       $(`history-time-label-${symbol}`).textContent = point ? formatHistoricalTime(point.captured_at) : "";
+      ++state.snapshotEpoch;
+      updateNetGex(state, null, [], "historical");
       clearTimeout(state.historyLoadTimer);
       state.historyLoadTimer = setTimeout(() => loadHistoricalSnapshot(state), 100);
     });

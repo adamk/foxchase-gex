@@ -185,6 +185,30 @@ publishing, and recovery in:
 - [`docs/HISTORICAL_PUBLISHING.md`](docs/HISTORICAL_PUBLISHING.md)
 - [`docs/ARCHIVE_RECOVERY.md`](docs/ARCHIVE_RECOVERY.md)
 
+### 0DTE Net GEX
+
+The SPX and NDX cards show the signed result in shares per $ move, its polarity,
+an intraday chart with a zero line, and signed 5-, 15-, and 30-minute changes.
+Hover or tap a point to see its Eastern capture time and signed value. Read the
+unit and, where available, the archive source below or beside the chart.
+
+The cards follow each index's existing live, historical session, and replay
+controls. Charts use available observations through the selected capture.
+Changes use the latest compatible observation at or before the lookback,
+within two minutes of that time. The client leaves gaps as gaps. Older
+archives without a stored net GEX or supported unit show **Unavailable** for
+net GEX while the existing strike-level view remains available. Method versions
+are opaque compatibility labels. Changes and alignment require matching
+versions. Alignment compares signs only when both captures are from the same
+Eastern session and view mode and are within one minute of each other.
+Neither polarity nor alignment is a trading signal.
+
+All GEX calculations stay on the private calculation service. Local archive
+views use already stored results and do not send archives to that service.
+Recorded replay distinguishes hash-verified archive records from ordinary
+local history reads. Live values older than 90 seconds are labeled stale and
+excluded from changes and alignment.
+
 ### Live Replay
 
 The SPX and NDX charts also offer a Live Replay slider for the **current Eastern
