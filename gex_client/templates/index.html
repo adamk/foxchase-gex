@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Foxchase GEX</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=r12-live-replay-20261109">
+  <link rel="stylesheet" href="/static/css/style.css?v=net-gex">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
 <body data-local-operator-access="{{ 'true' if local_operator_access else 'false' }}">
@@ -44,6 +44,30 @@
       <p>Enter your Schwab Developer Portal credentials to connect this local Foxchase GEX installation. Your credentials stay on this computer.</p>
       <div class="setup-state" id="setup-state"></div>
       <a href="/setup">Open Schwab setup</a>
+    </section>
+
+    <section class="net-gex" aria-labelledby="net-gex-title">
+      <header>
+        <h2 id="net-gex-title">0DTE Net GEX</h2>
+        <span id="net-gex-alignment" role="status">Alignment unavailable</span>
+      </header>
+      <div class="net-gex-grid">
+        {% for symbol in ('NDX', 'SPX') %}
+        <article class="net-gex-card" aria-label="{{ symbol }} net GEX">
+          <h3>{{ symbol }}</h3>
+          <p class="net-gex-current"><strong id="net-value-{{ symbol }}">Unavailable</strong>
+            <span id="net-unit-{{ symbol }}"></span></p>
+          <p class="net-gex-status" id="net-status-{{ symbol }}">Waiting for data</p>
+          <dl class="net-gex-changes">
+            {% for minutes in (5, 15, 30) %}
+            <div><dt>{{ minutes }}m change</dt><dd id="net-change-{{ symbol }}-{{ minutes }}">Unavailable</dd></div>
+            {% endfor %}
+          </dl>
+          <div class="net-gex-plot" id="net-plot-{{ symbol }}" role="img" aria-label="{{ symbol }} intraday net GEX" hidden></div>
+          <p class="net-gex-status" id="net-source-{{ symbol }}"></p>
+        </article>
+        {% endfor %}
+      </div>
     </section>
 
     <section class="ramp-legend" aria-labelledby="ramp-legend-title">
@@ -253,7 +277,8 @@
     </section>
   </main>
 
-  <script src="/static/js/app.js?v=r12-live-replay-20261109"></script>
-  <script src="/static/js/live-replay.js?v=r12-live-replay-20261109"></script>
+  <script src="/static/js/net-gex.js?v=1"></script>
+  <script src="/static/js/app.js?v=net-gex"></script>
+  <script src="/static/js/live-replay.js?v=net-gex"></script>
 </body>
 </html>

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from gex_client.archive import archive_root, validate_frame_record
+from gex_client.archive import archive_root, net_gex_fields, validate_frame_record
 
 ET = ZoneInfo("America/New_York")
 SYMBOLS = {"SPX", "NDX"}
@@ -112,8 +112,9 @@ def timeline(symbol: str, after: str | None = None, *, now: datetime | None = No
     day, rows = _records(symbol, now)
     cursor = int(after) if after is not None else 0
     return {"symbol": symbol, "session_date": day,
-            "points": [{key: row[key] for key in ("cursor", "captured_at",
-                                               "record_sha256", "frame_content_hash")}
+            "points": [{**net_gex_fields(row["result"]),
+                        **{key: row[key] for key in ("cursor", "captured_at",
+                                                    "record_sha256", "frame_content_hash")}}
                        for row in rows if row["cursor"] > cursor]}
 
 

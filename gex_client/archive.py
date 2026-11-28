@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import hashlib
 import os
 import threading
@@ -150,6 +151,29 @@ def read_day(symbol: str, day: str) -> list[dict]:
     return records
 
 
+def net_gex_fields(result: dict) -> dict:
+    """Project recorded display fields without deriving or converting values."""
+    structure = result.get("structure")
+    if not isinstance(structure, dict):
+        structure = {}
+    value = result.get("net_gex", structure.get("net_gex"))
+    metadata = {
+        "unit": result.get("unit"),
+        "method_version": result.get("method_version", structure.get("method_version")),
+        "expiration_date": result.get("expiration_date"),
+        "expiration_scope": result.get("expiration_scope"),
+    }
+    if type(value) is int:
+        value = value if value.bit_length() <= 1023 else None
+    elif type(value) is not float or not math.isfinite(value):
+        value = None
+    return {
+        "net_gex": value,
+        **{key: val if isinstance(val, str) and len(val) <= 80 else None
+           for key, val in metadata.items()},
+    }
+
+
 def timeline(symbol: str, day: str) -> list[dict]:
     points = []
     for index, record in enumerate(read_day(symbol, day)):
@@ -157,6 +181,7 @@ def timeline(symbol: str, day: str) -> list[dict]:
         patterns = result.get("patterns") if isinstance(result.get("patterns"), dict) else {}
         points.append(
             {
+                **net_gex_fields(result),
                 "index": index,
                 "captured_at": record.get("captured_at"),
                 "spot": result.get("spot"),

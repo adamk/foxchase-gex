@@ -423,3 +423,61 @@ button:disabled { cursor: wait; opacity: .55; }
   margin-left: auto;
   color: #aaa;
 }
+
+.net-gex {
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid #383838;
+  border-radius: 6px;
+  background: #191919;
+}
+.net-gex > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.net-gex h2, .net-gex h3 { margin: 0; }
+.net-gex h2 { font-size: 19px; }
+#net-gex-alignment { color: #e7cb67; font-size: 13px; }
+.net-gex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.net-gex-card {
+  padding: 12px;
+  border: 1px solid #3b3b3b;
+  border-radius: 6px;
+  background: #212121;
+}
+.net-gex-card, .chart-card, .chart-body {
+  min-width: 0;
+  contain: inline-size;
+}
+.net-gex-plot, #gexChart-NDX, #gexChart-SPX {
+  min-width: 0;
+  width: 100%;
+  contain: inline-size;
+}
+.net-gex-current { margin: 6px 0; overflow-wrap: anywhere; }
+.net-gex-current strong { font-size: 23px; }
+.net-gex-current span, .net-gex-status {
+  margin: 5px 0;
+  color: #c3c3c3;
+  font-size: 12px;
+}
+.net-gex-changes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+.net-gex-changes > div { background: #292929; padding: 6px; border-radius: 4px; }
+.net-gex-changes dt { color: #c3c3c3; font-size: 11px; }
+.net-gex-changes dd { margin: 3px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .net-gex-grid { grid-template-columns: minmax(0, 1fr); }
+}
