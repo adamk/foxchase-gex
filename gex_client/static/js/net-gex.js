@@ -4,6 +4,18 @@
   const WINDOWS = [5, 15, 30];
   const STALE_MS = 90_000;
   const GAP_MS = 120_000;
+  // Scheduled U.S. cash-market 13:00 ET closes through 2028.
+  const EARLY_CLOSES = new Set([
+    "2023-07-03", "2023-11-24",
+    "2024-07-03", "2024-11-29", "2024-12-24",
+    "2025-07-03", "2025-11-28", "2025-12-24",
+    "2026-11-27", "2026-12-24",
+    "2027-11-26",
+    "2028-07-03", "2028-11-24"
+  ]);
+  const easternOffset = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", timeZoneName: "longOffset"
+  });
   const eastern = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
   });
@@ -17,6 +29,15 @@
   function sessionDate(time) {
     const parts = Object.fromEntries(eastern.formatToParts(time).map(p => [p.type, p.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+
+  function sessionChart(series, date) {
+    if (!date) return {points: [], range: []};
+    const midday = Date.parse(`${date}T16:00:00Z`);
+    const offset = easternOffset.formatToParts(midday).find(p => p.type === "timeZoneName").value.slice(3);
+    const close = EARLY_CLOSES.has(date) ? "13:00" : "16:00";
+    const range = [Date.parse(`${date}T09:30:00${offset}`), Date.parse(`${date}T${close}:00${offset}`)];
+    return {range, points: series.filter(p => p.time >= range[0] && p.time <= range[1])};
   }
 
   function point(data) {
@@ -84,7 +105,7 @@
     return (value < 0 ? "−" : value > 0 ? "+" : "") + magnitude;
   }
 
-  if (typeof module !== "undefined") module.exports = {model, alignment, signed, point};
+  if (typeof module !== "undefined") module.exports = {model, alignment, signed, point, sessionChart};
   if (typeof document === "undefined") return;
 
   const views = new Map();
@@ -119,7 +140,7 @@
     document.querySelectorAll(".net-gex-card,.chart-card").forEach(card => observer.observe(card));
   }
 
-  function plot(graph, series) {
+  function plot(graph, {points: series, range}) {
     graph.hidden = !series.length;
     if (!series.length) return;
     const x = [], y = [], hovertext = [];
@@ -134,8 +155,8 @@
       const color = row.value > 0 ? "#7adba0" : row.value < 0 ? "#ff9a9a" : "#f1f3f4";
       hovertext.push(row.value === null ? "" : `${clock.format(row.time)} ET<br><span style="color:${color}">${signed(row.value)}</span>`);
     }
-    const first = x[0], last = x.at(-1);
-    const ticks = first === last ? [first] : [first, Math.round((first + last) / 2), last];
+    const [first, last] = range;
+    const ticks = [first, (first + last) / 2, last];
     queuePlot(graph, () => {
       if (graph.hidden) return;
       return Plotly.react(graph, [{
@@ -148,7 +169,7 @@
         hoverlabel: {bgcolor: "#202124", bordercolor: "#555962", font: {color: "#f1f3f4", size: 12}},
         autosize: true, height: 190, margin: {l: 55, r: 24, b: 40, t: 10},
         paper_bgcolor: "#212121", plot_bgcolor: "#212121", font: {color: "#eee", size: 11},
-        xaxis: {tickmode: "array", tickvals: ticks, ticktext: ticks.map(t => axisClock.format(t)), title: "Time (ET)"},
+        xaxis: {range, tickmode: "array", tickvals: ticks, ticktext: ticks.map(t => axisClock.format(t)), title: "Time (ET)"},
         yaxis: {rangemode: "tozero", zeroline: true, gridcolor: "#383838"},
         shapes: [{type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: {color: "#aaa", dash: "dot"}}]
       }, {displayModeBar: false, responsive: true});
@@ -170,7 +191,7 @@
     for (const [index, minutes] of WINDOWS.entries()) {
       element(`net-change-${symbol}-${minutes}`).textContent = signed(result.changes[index]);
     }
-    if (draw && window.Plotly) plot(element(`net-plot-${symbol}`), result.series);
+    if (draw && window.Plotly) plot(element(`net-plot-${symbol}`), sessionChart(result.series, chosen?.date));
     return result;
   }
 
