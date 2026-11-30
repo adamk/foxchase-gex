@@ -1,62 +1,137 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const {model} = require("../gex_client/static/js/net-gex.js");
 
 class Element {
   constructor(id) {
-    this.id = id; this.hidden = false; this.disabled = false;
+    this.id = id;
+    this.hidden = false;
+    this.disabled = false;
     this.value = id.startsWith("history-session-") ? "" : "0";
-    this.max = "0"; this.textContent = ""; this.handlers = {};
+    this.max = "0";
+    this.textContent = "";
+    this.handlers = {};
   }
   addEventListener(name, fn) { (this.handlers[name] ||= []).push(fn); }
   setAttribute() {}
-  fire(name) { for (const fn of this.handlers[name] || []) fn({ currentTarget: this }); }
+  fire(name) { for (const fn of this.handlers[name] || []) fn({currentTarget: this}); }
 }
 
+const symbols = ["SPX", "NDX"];
+const start = Date.parse("2025-06-02T13:30:15Z");
+const current = start + 32 * 60_000 + 5000;
+const day = "2025-06-02";
+const minutes = [0, 1, 16, 26, 31, 32];
+const rows = Object.fromEntries(symbols.map((symbol, offset) => [symbol, minutes.map((minute, index) => ({
+  cursor: index + 1,
+  captured_at: new Date(start + minute * 60_000 + offset * 1000).toISOString(),
+  unit: "shares per $ move", method_version: "synthetic-v1", net_gex: index - 2
+}))]));
 const elements = new Map();
-global.document = { getElementById: id => elements.get(id) || (elements.set(id, new Element(id)), elements.get(id)) };
-const states = { SPX: { symbol: "SPX", data: null }, NDX: { symbol: "NDX", data: null } };
-global.window = { GEXReplayHost: { chartStates: states, renderResult: (data, state) => { state.data = data; } } };
-
-const t0 = "2026-10-29T09:30:15-04:00";
-const t1 = "2026-10-29T09:31:15-04:00";
-const t2 = "2026-10-29T09:32:15-04:00";
-let added = false;
-const point = (cursor, captured_at) => ({ cursor, captured_at, record_sha256: `h${cursor}` });
-global.fetch = async url => {
-  const parsed = new URL(url, "http://localhost");
-  const symbol = parsed.pathname.split("/")[3];
-  if (parsed.pathname.endsWith("/timeline")) {
-    let points = symbol === "SPX" ? [point(1, t0), point(2, t1)] : [point(1, t0)];
-    if (symbol === "SPX" && added && parsed.searchParams.has("after")) points = [point(3, t2)];
-    return { ok: true, json: async () => ({ symbol, session_date: "2026-10-29", points }) };
-  }
-  const captured_at = parsed.searchParams.get("captured_at");
-  const spot = captured_at === t0 ? 6800 : captured_at === t1 ? 6810 : 6820;
-  return { ok: true, json: async () => ({ display_symbol: symbol, captured_at, spot, strikes: [{ strike: spot, gex: spot / 10 }] }) };
+const byId = id => {
+  if (!elements.has(id)) elements.set(id, new Element(id));
+  return elements.get(id);
 };
+const queries = [];
+const rendered = new Map();
+let added = false;
+const window = {GEXNetGex: {
+  update(symbol, data, points, mode) {
+    const result = model(data, points, mode, current);
+    const plotted = result.series.filter(point => point.value !== null);
+    rendered.set(symbol, {data, mode, result, plotted});
+  }
+}};
+class Clock extends Date {
+  static now() { return current; }
+}
+const context = vm.createContext({
+  window, Date: Clock, Intl, setTimeout, clearTimeout, setInterval() {},
+  async fetch(url, options) {
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "same-origin");
+    const parsed = new URL(url, "http://localhost");
+    const symbol = parsed.pathname.split("/")[3];
+    if (parsed.pathname.endsWith("/timeline")) {
+      const after = parsed.searchParams.get("after");
+      queries.push({symbol, after});
+      const visible = added ? rows[symbol] : rows[symbol].slice(0, -1);
+      return {ok: true, json: async () => ({
+        symbol, session_date: day, points: visible.filter(point => point.cursor > Number(after || 0))
+      })};
+    }
+    const point = rows[symbol].find(row => row.captured_at === parsed.searchParams.get("captured_at"));
+    assert.ok(point);
+    // Archived capture provenance does not select the historical-date view.
+    return {ok: true, json: async () => ({
+      ...point, display_symbol: symbol, historical: true, historical_date: day, replay: true
+    })};
+  }
+});
+const load = name => vm.runInContext(fs.readFileSync(path.join(__dirname, "../gex_client/static/js", name), "utf8"), context);
+load("app.js");
+context.document = {getElementById: byId};
+vm.runInContext("renderClassification = () => {}; renderChart = () => {}; showChartError = () => {};", context);
+load("live-replay.js");
 
-require("../gex_client/static/js/live-replay.js");
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-const debounce = () => new Promise(resolve => setTimeout(resolve, 70));
+const debounce = () => new Promise(resolve => setTimeout(resolve, 75));
 
 (async () => {
-  await tick(); await tick();
-  assert.equal(states.SPX.data.captured_at, t1);
-  assert.equal(states.NDX.data.captured_at, t0);
-  const slider = elements.get("live-replay-time-SPX");
+  await tick();
+  for (const symbol of symbols) {
+    const sample = rendered.get(symbol);
+    assert.equal(queries.find(query => query.symbol === symbol).after, null);
+    assert.equal(sample.mode, "live");
+    assert.equal(sample.data.captured_at, rows[symbol].at(-2).captured_at);
+    assert.equal(sample.plotted.length, rows[symbol].length - 1);
+    assert.equal(sample.plotted[0].time, Date.parse(rows[symbol][0].captured_at));
+    assert.ok(sample.result.changes.every(Number.isFinite));
+  }
+
+  added = true;
+  await window.GEXLiveReplay.refreshAll();
+  for (const symbol of symbols) {
+    const sample = rendered.get(symbol);
+    assert.equal(queries.filter(query => query.symbol === symbol).at(-1).after, "5");
+    assert.equal(sample.plotted.length, rows[symbol].length);
+    assert.equal(sample.plotted[0].time, Date.parse(rows[symbol][0].captured_at));
+    assert.equal(sample.data.captured_at, rows[symbol].at(-1).captured_at);
+    assert.ok(sample.result.changes.every(Number.isFinite));
+  }
+  await window.GEXLiveReplay.refreshAll();
+  for (const symbol of symbols) {
+    assert.equal(queries.filter(query => query.symbol === symbol).at(-1).after, "6");
+    assert.equal(rendered.get(symbol).plotted.length, rows[symbol].length);
+  }
+
+  const slider = byId("live-replay-time-SPX");
   slider.value = "0";
   slider.fire("input");
   await debounce();
-  assert.equal(states.SPX.data.spot, 6800);
-  assert.equal(window.GEXLiveReplay.states.SPX.mode, "replay");
-  added = true;
-  await window.GEXLiveReplay.refreshAll();
-  assert.equal(states.SPX.data.captured_at, t0);
-  elements.get("live-replay-live-SPX").fire("click");
+  assert.equal(rendered.get("SPX").mode, "replay");
+  assert.equal(rendered.get("SPX").data.captured_at, rows.SPX[0].captured_at);
+  byId("live-replay-live-SPX").fire("click");
   await tick();
-  assert.equal(states.SPX.data.captured_at, t2);
-  assert.equal(window.GEXLiveReplay.states.SPX.mode, "live");
-  elements.get("history-session-SPX").value = "2026-10-28";
-  window.GEXLiveReplay.syncSymbol("SPX");
-  assert.equal(elements.get("live-replay-SPX").hidden, true);
+  assert.equal(rendered.get("SPX").mode, "live");
+  assert.equal(rendered.get("SPX").data.captured_at, rows.SPX.at(-1).captured_at);
+
+  const host = window.GEXReplayHost;
+  for (const symbol of symbols) {
+    byId("history-session-" + symbol).value = "2025-05-30";
+    window.GEXLiveReplay.syncSymbol(symbol);
+    assert.equal(byId("live-replay-" + symbol).hidden, true);
+    const state = host.chartStates[symbol];
+    state.historyTimeline = rows[symbol].slice(0, 2).map(row => ({
+      ...row, captured_at: row.captured_at.replace(day, "2025-05-30")
+    }));
+    host.renderResult({...state.historyTimeline[1], historical_date: "2025-05-30"}, state, true);
+    const sample = rendered.get(symbol);
+    assert.equal(sample.mode, "historical");
+    assert.equal(sample.plotted.length, 2);
+    assert.equal(sample.plotted[0].time, Date.parse(state.historyTimeline[0].captured_at));
+  }
   console.log("LIVE_REPLAY_UI_PASS");
 })().catch(error => { console.error(error); process.exitCode = 1; });
