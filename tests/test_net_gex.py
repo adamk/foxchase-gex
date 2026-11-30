@@ -2,7 +2,7 @@
 import importlib
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,8 @@ from gex_client.archive import archive_snapshot, net_gex_fields
 app_module = importlib.import_module("gex_client.app")
 
 
-def test_net_gex_projection_and_authenticated_replay(monkeypatch, tmp_path):
+@pytest.mark.parametrize("symbol", ["SPX", "NDX"])
+def test_net_gex_projection_and_authenticated_replay(monkeypatch, tmp_path, symbol):
     monkeypatch.setenv("FOXCHASE_GEX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GEX_OPERATOR_USERNAME", "local-test")
     monkeypatch.setenv("GEX_OPERATOR_PASSWORD_HASH", generate_password_hash("test-only"))
@@ -23,32 +24,45 @@ def test_net_gex_projection_and_authenticated_replay(monkeypatch, tmp_path):
     monkeypatch.setitem(app_module.app.config, "LOCAL_SETUP_ENABLED", False)
     current = datetime(2025, 6, 2, 15, tzinfo=timezone.utc)
     monkeypatch.setattr(live_replay, "_now", lambda: current)
-    archive_snapshot(
-        "SPX", {"display_symbol": "SPX", "strikes": [{"strike": 100, "gex": 999}],
-                "structure": {"net_gex": -2, "method_version": "synthetic-v1"},
-                "unit": "shares per $ move", "expiration_date": "2025-06-02"},
-        current, causal_input={"fixture_only": "excluded-from-timeline"},
-    )
+    for index, value in enumerate((-2, 0)):
+        archive_snapshot(
+            symbol, {"display_symbol": symbol, "strikes": [{"strike": 100, "gex": 999}],
+                     "structure": {"net_gex": value, "method_version": "synthetic-v1"},
+                     "unit": "shares per $ move", "expiration_date": "2025-06-02"},
+            current - timedelta(minutes=1 - index),
+            causal_input={"fixture_only": "excluded-from-timeline"},
+        )
+    archive_bytes = {path: path.read_bytes() for path in tmp_path.rglob("*.jsonl")}
+    assert archive_bytes
     client = app_module.app.test_client()
-    replay = "/api/live-replay/SPX/timeline"
+    replay = f"/api/live-replay/{symbol}/timeline"
     assert client.get(replay).status_code == 401
     assert client.get("/operator/login").status_code == 200
     with client.session_transaction() as session:
         csrf = session["operator_csrf_token"]
     assert client.post("/operator/login", data={"username": "local-test",
                        "password": "test-only", "csrf_token": csrf}).status_code == 303
-    historical = client.get("/api/history/SPX/2025-06-02/timeline").json["timeline"][0]
+    historical = client.get(f"/api/history/{symbol}/2025-06-02/timeline").json["timeline"]
     response = client.get(replay)
     assert response.status_code == 200
     assert "excluded-from-timeline" not in response.get_data(as_text=True)
-    recorded = response.json["points"][0]
-    for point in (historical, recorded):
-        assert point["net_gex"] == -2
-        assert point["unit"] == "shares per $ move"
-        assert point["method_version"] == "synthetic-v1"
-        assert point["expiration_date"] == "2025-06-02"
-        assert "strikes" not in point
-    assert "frame_content_hash" in recorded
+    recorded = response.json["points"]
+    assert [point["index"] for point in historical] == [0, 1]
+    assert [point["cursor"] for point in recorded] == [1, 2]
+    assert [point["captured_at"] for point in historical] == [
+        point["captured_at"] for point in recorded
+    ]
+    for points in (historical, recorded):
+        assert [point["net_gex"] for point in points] == [-2, 0]
+        for point in points:
+            assert point["unit"] == "shares per $ move"
+            assert point["method_version"] == "synthetic-v1"
+            assert point["expiration_date"] == "2025-06-02"
+            assert "strikes" not in point
+    assert "frame_content_hash" in recorded[0]
+    assert client.get(f"{replay}?after=1").json["points"] == recorded[1:]
+    assert client.get(f"{replay}?after=2").json["points"] == []
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*.jsonl")} == archive_bytes
     malformed = net_gex_fields({"net_gex": True, "unit": {"canary": 1},
                                 "method_version": [], "expiration_date": 20250602})
     assert all(value is None for value in malformed.values())
