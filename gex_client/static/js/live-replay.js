@@ -13,6 +13,9 @@
       this.selectedStamp = null;
       this.cursor = 0;
       this.sessionDate = null;
+      this.retryAttempts = 0;
+      this.retryAt = 0;
+      this.authRequired = false;
     }
 
     reset(sessionDate) {
@@ -21,6 +24,20 @@
       this.selectedStamp = null;
       this.cursor = 0;
       this.sessionDate = sessionDate;
+      this.retryAttempts = 0;
+      this.retryAt = 0;
+      this.authRequired = false;
+    }
+
+    canRetry(now = Date.now(), force = false) {
+      return force || now >= this.retryAt;
+    }
+
+    noteFailure(status, now = Date.now()) {
+      this.retryAttempts = Math.min(this.retryAttempts + 1, 8);
+      const delay = status === 401 ? 30_000 : Math.min(5_000 * (2 ** (this.retryAttempts - 1)), 30_000);
+      this.retryAt = now + delay;
+      this.authRequired = status === 401;
     }
 
     merge(response) {
@@ -36,6 +53,9 @@
       this.points = [...byStamp.values()].sort((a, b) => a.time - b.time || a.cursor - b.cursor);
       if (changedSession || this.mode === "live") this.goLive();
       else if (!this.points.some(point => point.captured_at === this.selectedStamp)) this.goLive();
+      this.retryAttempts = 0;
+      this.retryAt = 0;
+      this.authRequired = false;
       return { changedSession, count: this.points.length };
     }
 
@@ -91,7 +111,15 @@
     live.disabled = state.points.length === 0;
     label.textContent = selected ? formatET(selected.captured_at) : "No current-session snapshots";
     slider.setAttribute("aria-valuetext", label.textContent);
-    if (!state.points.length) {
+    if (state.authRequired) {
+      status.textContent = state.points.length
+        ? `${state.points.length} validated captures retained · operator sign-in required to resume LIVE history.`
+        : "Operator sign-in required to load current-session history. Sign in at /operator/login, then retry.";
+    } else if (state.retryAt > Date.now()) {
+      status.textContent = state.points.length
+        ? `${state.points.length} validated captures retained · retrying history automatically.`
+        : "Current-session history unavailable · retrying automatically.";
+    } else if (!state.points.length) {
       status.textContent = "No current-session captures · collector status unknown · live feed remains available.";
     } else if (state.mode === "replay") {
       status.textContent = `${index + 1} of ${state.points.length} actual captures · gaps are not interpolated`;
@@ -133,8 +161,12 @@
     }
   }
 
-  async function refreshSymbol(symbol) {
+  async function refreshSymbol(symbol, force = false) {
     const state = states[symbol];
+    if (!state.canRetry(Date.now(), force)) {
+      updateControls(symbol);
+      return null;
+    }
     const epoch = ++pollEpoch[symbol];
     try {
       const query = state.cursor ? `?after=${encodeURIComponent(state.cursor)}` : "";
@@ -142,7 +174,11 @@
         cache: "no-store", credentials: "same-origin"
       });
       const value = await response.json();
-      if (!response.ok || value.error) throw new Error(value.error || "Replay timeline unavailable");
+      if (!response.ok || value.error) {
+        const error = new Error(value.error || "Replay timeline unavailable");
+        error.status = response.status;
+        throw error;
+      }
       if (epoch !== pollEpoch[symbol] || inHistory(symbol)) return null;
       const { changedSession } = state.merge(value);
       if (changedSession) {
@@ -159,13 +195,20 @@
       }
       return value;
     } catch (error) {
-      if (epoch === pollEpoch[symbol]) byId(`live-replay-status-${symbol}`).textContent = `Replay timeline unavailable: ${error.message}`;
+      if (epoch === pollEpoch[symbol] && !inHistory(symbol)) {
+        state.noteFailure(Number(error.status) || 0);
+        if (state.authRequired && state.points.length === 0) {
+          window.GEXNetGex?.clearLive?.(symbol);
+          rendered[symbol] = null;
+        }
+        updateControls(symbol);
+      }
       return null;
     }
   }
 
-  async function refreshAll() {
-    await Promise.all(SYMBOLS.filter(symbol => !inHistory(symbol)).map(refreshSymbol));
+  async function refreshAll(force = false) {
+    await Promise.all(SYMBOLS.filter(symbol => !inHistory(symbol)).map(symbol => refreshSymbol(symbol, force)));
   }
 
   function syncSymbol(symbol) {
@@ -197,10 +240,14 @@
     });
   }
   window.GEXLiveReplay = {
-    ownsChart: symbol => !inHistory(symbol) && (states[symbol]?.points.length || 0) > 0 &&
-      (states[symbol].mode === "replay" || rendered[symbol] !== null),
+    ownsChart: symbol => !inHistory(symbol) && ((states[symbol]?.points.length || 0) > 0 &&
+      (states[symbol].mode === "replay" || rendered[symbol] !== null) || states[symbol]?.authRequired === true),
     refreshAll, refreshSymbol, syncSymbol, states
   };
+  document.addEventListener?.("visibilitychange", () => {
+    if (!document.hidden) refreshAll(true);
+  });
+  window.addEventListener?.("online", () => refreshAll(true));
   SYMBOLS.forEach(syncSymbol);
   refreshAll();
 })();
