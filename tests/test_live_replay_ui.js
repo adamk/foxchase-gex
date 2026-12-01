@@ -37,6 +37,7 @@ const byId = id => {
 const queries = [];
 const rendered = new Map();
 let added = false;
+let timelineStatus = 200;
 const window = {GEXNetGex: {
   update(symbol, data, points, mode) {
     const result = model(data, points, mode, current);
@@ -57,6 +58,8 @@ const context = vm.createContext({
     if (parsed.pathname.endsWith("/timeline")) {
       const after = parsed.searchParams.get("after");
       queries.push({symbol, after});
+      if (timelineStatus !== 200) return {ok: false, status: timelineStatus,
+        json: async () => ({error: timelineStatus === 401 ? "operator authentication required" : "temporary unavailable"})};
       const visible = added ? rows[symbol] : rows[symbol].slice(0, -1);
       return {ok: true, json: async () => ({
         symbol, session_date: day, points: visible.filter(point => point.cursor > Number(after || 0))
@@ -72,7 +75,20 @@ const context = vm.createContext({
 });
 const load = name => vm.runInContext(fs.readFileSync(path.join(__dirname, "../gex_client/static/js", name), "utf8"), context);
 load("app.js");
-context.document = {getElementById: byId};
+context.document = {getElementById: byId, addEventListener() {}};
+const captureNetGex = window.GEXNetGex;
+load("net-gex.js");
+const liveNetGex = window.GEXNetGex;
+const updateNetGex = liveNetGex.update;
+const clearLiveNetGex = liveNetGex.clearLive;
+liveNetGex.update = (...args) => {
+  captureNetGex.update(...args);
+  updateNetGex(...args);
+};
+liveNetGex.clearLive = symbol => {
+  rendered.delete(symbol);
+  clearLiveNetGex(symbol);
+};
 vm.runInContext("renderClassification = () => {}; renderChart = () => {}; showChartError = () => {};", context);
 load("live-replay.js");
 
@@ -105,6 +121,49 @@ const debounce = () => new Promise(resolve => setTimeout(resolve, 75));
   for (const symbol of symbols) {
     assert.equal(queries.filter(query => query.symbol === symbol).at(-1).after, "6");
     assert.equal(rendered.get(symbol).plotted.length, rows[symbol].length);
+  }
+
+  // Auth expiry must retain the validated trail and prevent the latest-snapshot
+  // fallback from replacing it with a single point. A later authenticated poll recovers.
+  timelineStatus = 401;
+  await window.GEXLiveReplay.refreshAll();
+  for (const symbol of symbols) {
+    assert.equal(window.GEXLiveReplay.ownsChart(symbol), true);
+    assert.equal(window.GEXLiveReplay.states[symbol].points.length, rows[symbol].length);
+    assert.equal(window.GEXLiveReplay.states[symbol].authRequired, true);
+  }
+  timelineStatus = 200;
+  await window.GEXLiveReplay.refreshAll(true);
+  for (const symbol of symbols) {
+    assert.equal(window.GEXLiveReplay.states[symbol].authRequired, false);
+    assert.equal(window.GEXLiveReplay.states[symbol].points.length, rows[symbol].length);
+  }
+  timelineStatus = 503;
+  await window.GEXLiveReplay.refreshAll();
+  for (const symbol of symbols) {
+    assert.equal(window.GEXLiveReplay.states[symbol].points.length, rows[symbol].length);
+    assert.equal(window.GEXLiveReplay.ownsChart(symbol), true);
+  }
+  timelineStatus = 200;
+  await window.GEXLiveReplay.refreshAll(true);
+
+  // On a fresh page with no validated points, 401 still reserves the chart for
+  // replay recovery instead of allowing a latest-snapshot dot to replace history.
+  for (const symbol of symbols) window.GEXLiveReplay.states[symbol].reset(null);
+  timelineStatus = 401;
+  await window.GEXLiveReplay.refreshAll(true);
+  for (const symbol of symbols) {
+    assert.equal(window.GEXLiveReplay.states[symbol].points.length, 0);
+    assert.equal(window.GEXLiveReplay.states[symbol].authRequired, true);
+    assert.equal(window.GEXLiveReplay.ownsChart(symbol), true);
+    assert.equal(rendered.has(symbol), false);
+    assert.equal(byId(`net-status-${symbol}`).textContent, "Net GEX unavailable");
+  }
+  timelineStatus = 200;
+  await window.GEXLiveReplay.refreshAll(true);
+  for (const symbol of symbols) {
+    assert.equal(window.GEXLiveReplay.states[symbol].points.length, rows[symbol].length);
+    assert.equal(window.GEXLiveReplay.states[symbol].authRequired, false);
   }
 
   const slider = byId("live-replay-time-SPX");

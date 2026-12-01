@@ -193,6 +193,13 @@
     refreshAlignment();
   }
 
+  function clearLive(symbol) {
+    live.delete(symbol);
+    views.set(symbol, {data: null, history: [], mode: "live", source: "", label: "Live"});
+    render(symbol);
+    refreshAlignment();
+  }
+
   function refreshAlignment() {
     const models = ["SPX", "NDX"].map(symbol => render(symbol, false));
     element("net-gex-alignment").textContent = alignment(...models);
@@ -200,5 +207,5 @@
 
   observeCharts();
   setInterval(refreshAlignment, 15_000);
-  window.GEXNetGex = {update, queuePlot};
+  window.GEXNetGex = {update, clearLive, queuePlot};
 })();
