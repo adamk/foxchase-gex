@@ -1,38 +1,30 @@
-# Foxchase Trading GEX
+# Foxchase GEX: free self-hosted edition
 
-This is the open-source, self-run client for the Foxchase Trading SPX/NDX 0DTE gamma-exposure dashboard. Your Schwab app credentials and OAuth tokens stay on your computer. The client retrieves the option chain locally, removes every field the calculation does not need, and sends the minimized numeric snapshot to the private Foxchase Trading calculation API.
+This isolated candidate adds local basic SPX/NDX 0DTE calculations to the MIT-licensed self-hosted dashboard. The interactive dashboard no longer sends option-chain inputs to Foxchase infrastructure. Bring only market-data credentials you are authorized to use. This is not a commercial data license or permission to redistribute data.
 
-The GEX calculation and Foxchase Trading Read classifier are intentionally not included in this repository. This client is free to run yourself; a fully hosted version may be offered separately after the required brokerage/data approvals are in place.
+## Presence counter
 
-Many gamma-exposure dashboards require a recurring subscription. Foxchase Trading GEX provides a free, self-run alternative for technically comfortable traders who are willing to connect and maintain their own approved Schwab developer app.
+The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. This candidate keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
 
-Subject to the required brokerage and market-data approvals, Foxchase Trading may also offer a premium browser-based version with simplified OAuth, managed hosting, automatic updates, and no local installation.
+## Candidate status and limits
 
-## Data boundary
+The public charts, NET GEX, signed changes, basic sign alignment, terrain badge presentation, local history and replay remain in the source. Archived terrain labels still render unchanged. Newly computed terrain classifications are explicitly unavailable: proprietary classifiers are not included. The unchanged legacy headless collector still requires its former calculation service and is not qualified for standalone use. Do not start it using these candidate instructions. Existing archives can be read without that service.
 
-The EC2 request contains only:
+The basic engine uses supplied gamma × open interest × contract multiplier, calls positive and puts negative, aggregated by strike. Existing chart scaling is retained: SPX 0.0065 and NDX 2.5. These chart-scaled values are not directly comparable across indices and do not prove dealer positioning. Missing gamma is rejected; zero gamma/open interest is skipped. No implied-volatility fallback, gamma-flip estimate, predictive score or proprietary structural recognition is included. Canonical option selection remains the existing provider adapter's responsibility; actual-provider compatibility has not been requalified.
 
-- symbol and underlying spot;
-- current 0DTE expiration date;
-- option type, strike, open interest, gamma, volatility fallback, and multiplier.
+## Credential-free synthetic preview
 
-It does **not** contain your Schwab client ID, client secret, access token, refresh token, account number, order history, positions, quotes, contract symbols, bid/ask data, or personal information. Submitted snapshots are calculated in memory and are not stored. Anonymous active-session presence stores only a one-way digest of a random browser-session ID for 90 seconds.
+Install dependencies as described below, then run:
 
-### Presence counter
+```sh
+python -m gex_client.synthetic_demo --port 8765
+```
 
-The displayed count is active browser-session IDs, not unique people. The
-client creates a random ID and stores it in tab-scoped sessionStorage.
-Reloading the same tab reuses that ID. Independently opened tabs and separate
-browser profiles, including incognito contexts, normally get separate IDs; a
-tab opened with an opener can start with a copy of that tab's sessionStorage,
-so IDs are not guaranteed to
-map one-to-one to tabs or people. The client sends a presence heartbeat
-immediately and every 30 seconds. GEX requests also refresh the same presence
-record. The API stores only the ID's SHA-256 digest and last-seen time; records
-expire after 90 seconds by default (configured values have a 30-second
-minimum). A closed tab can remain in the count until its last record is older
-than the TTL and a later API request cleans it up. No account, IP address,
-fingerprint, or persistent user identity is used.
+Open http://127.0.0.1:8765. The preview uses an empty temporary configuration/archive namespace, disables dotenv loading and brokerage authorization endpoints, and never calls the provider adapter. Inputs are deterministic for a selected symbol and current Eastern date. The browser loads the existing Plotly library from its public CDN; it does not contact a market-data provider. Synthetic data is prominently labeled. Stop with Ctrl-C; temporary state is deleted. Do not expose this development server publicly.
+
+## Free and forthcoming commercial editions
+
+The free MIT source and existing licensing rights remain available. Free scope includes basic profiles, spot, net GEX, signed changes, sign alignment, existing badge presentation and replay. The separately maintained commercial product adds proprietary joint terrain interpretation, Combined Foxchase Read, named structural profiles, opening overlays and structural evolution. Managed access and commercial data remain subject to separate authorization. No commercial landing-page link, signup, payment or customer access is activated here.
 
 ## 1. Create a Schwab developer app
 
@@ -159,19 +151,19 @@ that directory contains archived sessions. `FOXCHASE_GEX_REQUIRED_MOUNT` can be
 set to a mounted drive root; the collector then refuses to write when that drive
 is unavailable, preventing data from falling back to the system disk.
 
-Run the dashboard continuously, then start the headless collector:
+Run the dashboard continuously, the following retained legacy collector instructions are reference only and are not qualified for this standalone candidate:
 
 ```bash
 export FOXCHASE_GEX_DATA_DIR=/mnt/t7/foxchase-gex/archive
 export FOXCHASE_GEX_REQUIRED_MOUNT=/mnt/t7
-python -m gex_client.collector
+# Legacy reference only: not qualified for standalone acquisition
+# python -m gex_client.collector
 ```
 
 The default interval is 60 seconds for SPX and NDX from 09:30 through 16:00 ET
 on weekdays. Set `FOXCHASE_GEX_CAPTURE_SECONDS` to a value of 30 or greater to
 change it. Each schema-v2 JSONL archive record contains the computed GEX result
-and the sanitized causal option-chain input snapshot sent to the private
-calculation API, along with request/response timestamps, provenance, and content
+and the sanitized causal option-chain input snapshot, along with request/response timestamps, provenance, and content
 hashes. The causal input is minimized; it is still market-data-derived and may
 remain subject to Schwab and exchange data terms. The archive does not contain
 OAuth tokens, client secrets, account numbers, orders, or positions.
@@ -203,8 +195,8 @@ versions. Alignment compares signs only when both captures are from the same
 Eastern session and view mode and are within one minute of each other.
 Neither polarity nor alignment is a trading signal.
 
-All GEX calculations stay on the private calculation service. Local archive
-views use already stored results and do not send archives to that service.
+The candidate dashboard calculates basic GEX locally. Local archive
+views use already stored results and do not send archives elsewhere.
 Recorded replay distinguishes hash-verified archive records from ordinary
 local history reads. Live values older than 90 seconds are labeled stale and
 excluded from changes and alignment.
