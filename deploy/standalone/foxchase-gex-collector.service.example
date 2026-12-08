@@ -1,0 +1,19 @@
+[Unit]
+Description=Standalone self-hosted basic GEX collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+Group=YOUR_GROUP
+WorkingDirectory=/srv/foxchase-gex
+EnvironmentFile=/srv/foxchase-gex/.env
+ExecStart=/srv/foxchase-gex/.venv/bin/python -m gex_client.collector --interval 60
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

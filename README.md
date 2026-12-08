@@ -1,16 +1,20 @@
 # Foxchase GEX: free self-hosted edition
 
-This isolated candidate adds local basic SPX/NDX 0DTE calculations to the MIT-licensed self-hosted dashboard. The interactive dashboard no longer sends option-chain inputs to Foxchase infrastructure. Bring only market-data credentials you are authorized to use. This is not a commercial data license or permission to redistribute data.
+This isolated candidate provides local basic SPX/NDX 0DTE calculations in the MIT-licensed self-hosted dashboard and collector. The interactive dashboard no longer sends option-chain inputs to Foxchase infrastructure. Bring only market-data credentials you are authorized to use. This is not a commercial data license or permission to redistribute data.
 
 ## Presence counter
 
 The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. This candidate keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
 
-## Candidate status and limits
+## Standalone basic calculation and classification
 
-The public charts, NET GEX, signed changes, basic sign alignment, terrain badge presentation, local history and replay remain in the source. Archived terrain labels still render unchanged. Newly computed terrain classifications are explicitly unavailable: proprietary classifiers are not included. The unchanged legacy headless collector still requires its former calculation service and is not qualified for standalone use. Do not start it using these candidate instructions. Existing archives can be read without that service.
+The interactive dashboard and headless collector calculate basic GEX locally. Charts, NET GEX, signed changes, basic sign alignment, terrain badges, local history and replay remain available without a Foxchase calculation service. Old archives retain their original labels.
 
-The basic engine uses supplied gamma × open interest × contract multiplier, calls positive and puts negative, aggregated by strike. Existing chart scaling is retained: SPX 0.0065 and NDX 2.5. These chart-scaled values are not directly comparable across indices and do not prove dealer positioning. Missing gamma is rejected; zero gamma/open interest is skipped. No implied-volatility fallback, gamma-flip estimate, predictive score or proprietary structural recognition is included. Canonical option selection remains the existing provider adapter's responsibility; actual-provider compatibility has not been requalified.
+Fresh badges use transparent sign and ordering rules from the public legend. They are not the proprietary commercial classifier and are not claimed to produce identical labels to the former private service. Read [basic terrain rules](docs/BASIC_TERRAIN.md) for exact definitions and unavailable states.
+
+Basic calculation uses supplied gamma × open interest × contract multiplier, calls positive and puts negative, aggregated by strike. Existing chart scaling is retained: SPX 0.0065 and NDX 2.5. These chart-scaled values are not directly comparable across indices and do not prove dealer positioning. Missing gamma is rejected; zero gamma/open interest is skipped. No implied-volatility fallback, gamma-flip estimate, predictive score or proprietary structural recognition is included. Actual-provider behavior has not been newly qualified.
+
+See [standalone operation](docs/STANDALONE.md) for installation, credential boundaries, headless capture and archive compatibility.
 
 ## Credential-free synthetic preview
 
@@ -151,13 +155,12 @@ that directory contains archived sessions. `FOXCHASE_GEX_REQUIRED_MOUNT` can be
 set to a mounted drive root; the collector then refuses to write when that drive
 is unavailable, preventing data from falling back to the system disk.
 
-Run the dashboard continuously, the following retained legacy collector instructions are reference only and are not qualified for this standalone candidate:
+The collector calculates locally and does not require a running dashboard server:
 
 ```bash
 export FOXCHASE_GEX_DATA_DIR=/mnt/t7/foxchase-gex/archive
 export FOXCHASE_GEX_REQUIRED_MOUNT=/mnt/t7
-# Legacy reference only: not qualified for standalone acquisition
-# python -m gex_client.collector
+python -m gex_client.collector
 ```
 
 The default interval is 60 seconds for SPX and NDX from 09:30 through 16:00 ET

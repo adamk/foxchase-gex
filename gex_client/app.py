@@ -54,9 +54,6 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
     LOCAL_SETUP_ENABLED=local_setup_enabled,
-    FOXCHASE_GEX_API_URL=os.getenv(
-        "FOXCHASE_GEX_API_URL", "http://127.0.0.1:8765/api/community"
-    ).rstrip("/"),
     FOXCHASE_GEX_PORT=int(os.getenv("FOXCHASE_GEX_PORT", "8765")),
     MAX_CONTENT_LENGTH=16_384,
 )

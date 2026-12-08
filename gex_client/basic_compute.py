@@ -5,6 +5,8 @@ import math
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from gex_client.basic_terrain import classify
+
 METHOD = "foxchase_basic_local_v1"
 
 
@@ -67,11 +69,13 @@ def calculate(payload, *, now=None):
     if not all(math.isfinite(v) for v in (total_call, total_put, total_call-total_put)):
         raise ValueError("nonfinite total exposure")
     net = round(total_call-total_put, 4)
-    return dict(symbol="$"+symbol, display_symbol=symbol, spot=round(spot, 2),
+    result = dict(symbol="$"+symbol, display_symbol=symbol, spot=round(spot, 2),
                 expiration_date=expiration, updated_at=stamp.isoformat(timespec="seconds"),
                 unit="shares per $ move", source="local_basic_compute", method_version=METHOD,
                 net_gex=net, strikes=rows, contracts_received=len(contracts), contracts_used=used,
                 structure=dict(net_gex=net, gamma_regime="Positive" if net >= 0 else "Negative", method_version=METHOD),
-                patterns=dict(primary="Classification unavailable", signals=[]),
                 quality_flags=["dealer_sign_assumption", "display_scaled_units", "provider_freshness_unverified",
-                               "proprietary_classification_not_included"])
+                               "basic_descriptive_classification_only"])
+    # Classification geometry must use input precision, not display rounding.
+    result["patterns"] = classify({**result, "spot": spot})
+    return result
