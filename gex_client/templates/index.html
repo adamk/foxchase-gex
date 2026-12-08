@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="/static/css/style.css?v=net-gex">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
-<body data-local-operator-access="{{ 'true' if local_operator_access else 'false' }}">
+<body data-local-operator-access="{{ 'true' if local_operator_access else 'false' }}" data-synthetic="{{ 'true' if synthetic_data else 'false' }}">
+  {% if synthetic_data %}<div role="status" style="padding:12px;text-align:center;background:#292015;color:#ffd38a">SYNTHETIC DATA ONLY. Illustrative inputs, not market observations.</div>{% endif %}
   <header class="topbar">
     <div class="brand"><span>foxchase</span><strong>gex</strong></div>
     <div class="presence" aria-live="polite">

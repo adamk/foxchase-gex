@@ -11,3 +11,5 @@ client.json
 *.db
 *.sqlite*
 
+
+*.egg-info/

@@ -17,6 +17,7 @@ from werkzeug.security import check_password_hash
 
 from gex_client import auth_health, auth_lifecycle
 from gex_client import local_setup, schwab
+from gex_client import basic_compute, synthetic_provider
 from gex_client.archive import list_sessions, snapshot, timeline
 from gex_client import live_replay
 from gex_client.schwab import (
@@ -26,7 +27,8 @@ from gex_client.schwab import (
 )
 
 
-load_dotenv()
+if os.getenv("GEX_DATA_PROVIDER") != "synthetic":
+    load_dotenv()
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 _PACKAGE_TEMPLATE_LOADER = app.jinja_loader
@@ -52,13 +54,11 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
     LOCAL_SETUP_ENABLED=local_setup_enabled,
-    FOXCHASE_GEX_API_URL=os.getenv(
-        "FOXCHASE_GEX_API_URL", "https://compute.foxchasetrading.com/api/community"
-    ).rstrip("/"),
     FOXCHASE_GEX_PORT=int(os.getenv("FOXCHASE_GEX_PORT", "8765")),
     MAX_CONTENT_LENGTH=16_384,
 )
 
+_PRESENCE: dict[str, float] = {}
 _RESULT_CACHE: dict[str, dict] = {}
 _RESULT_CACHE_SECONDS = 20
 
@@ -87,20 +87,27 @@ def _session_id() -> str:
 
 
 def _remote_json(method: str, path: str, session_id: str, payload=None):
-    try:
-        response = requests.request(
-            method,
-            f"{app.config['FOXCHASE_GEX_API_URL']}/{path.lstrip('/')}",
-            headers={"X-GEX-Session": session_id, "Accept": "application/json"},
-            json=payload,
-            timeout=40,
-        )
-        body = response.json()
-    except requests.RequestException as exc:
-        raise RuntimeError(f"Foxchase calculation service is unavailable: {exc}") from exc
-    except ValueError as exc:
-        raise RuntimeError("Foxchase calculation service returned an invalid response") from exc
-    return response.status_code, body
+    # Retain this seam for existing consumers and tests; computation is local only.
+    if path == "gex" and method == "POST":
+        return 200, basic_compute.calculate(payload)
+    if path == "presence":
+        now = time.monotonic()
+        _PRESENCE[session_id] = now
+        for key, stamp in list(_PRESENCE.items()):
+            if now - stamp > 90:
+                del _PRESENCE[key]
+        if len(_PRESENCE) > 1024:
+            del _PRESENCE[min(_PRESENCE, key=_PRESENCE.get)]
+        return 200, {"online": len(_PRESENCE), "ttl_seconds": 90}
+    raise ValueError("unsupported local calculation operation")
+
+
+@app.before_request
+def isolate_synthetic_credentials():
+    if os.getenv("GEX_DATA_PROVIDER") == "synthetic" and (
+        request.path.startswith(("/setup", "/operator", "/api/operator", "/api/setup"))
+    ):
+        return jsonify({"error": "brokerage authorization disabled in synthetic mode"}), 404
 
 
 @app.after_request
@@ -311,7 +318,7 @@ def _hosted_authorization_response_error(value: str) -> str | None:
 
 @app.get("/")
 def dashboard():
-    if _local_setup_request() and not _setup_status_payload()["ready"]:
+    if _local_setup_request() and os.getenv("GEX_DATA_PROVIDER", "schwab") != "synthetic" and not _setup_status_payload()["ready"]:
         return redirect("/setup", code=303)
     local_operator_access = _local_setup_request()
     operator_authenticated = (
@@ -339,6 +346,7 @@ def dashboard():
         operator_authenticated=operator_authenticated,
         operator_reauthorization_pending=operator_reauthorization_pending,
         operator_csrf_token=operator_csrf_token,
+        synthetic_data=os.getenv("GEX_DATA_PROVIDER", "schwab") == "synthetic",
         operator_reauthorization_notice=reauthorization_notice,
         schwab_connected=connected_notice,
     )
@@ -589,20 +597,30 @@ def gex(symbol: str):
             return jsonify({"error": "supported symbols are SPX and NDX"}), 400
 
         now = time.time()
-        cached = _RESULT_CACHE.get(display_symbol)
+        cache_key = (os.getenv("GEX_DATA_PROVIDER", "schwab"), display_symbol)
+        cached = _RESULT_CACHE.get(cache_key)
         if cached and now - cached["timestamp"] < _RESULT_CACHE_SECONDS:
             result = dict(cached["result"])
             result["client_cached"] = True
             result["client_cache_age_seconds"] = round(now - cached["timestamp"], 1)
             return jsonify(result)
 
-        snapshot = fetch_sanitized_snapshot(display_symbol)
+        provider = os.getenv("GEX_DATA_PROVIDER", "schwab")
+        if provider == "synthetic":
+            snapshot = synthetic_provider.snapshot(display_symbol)
+        elif provider == "schwab":
+            snapshot = fetch_sanitized_snapshot(display_symbol)
+        else:
+            raise ValueError("unsupported data provider")
         status, result = _remote_json("POST", "gex", session_id, snapshot)
         if status >= 400:
             return jsonify(result), status
+        if provider == "synthetic":
+            result["source"] = "synthetic"
+            result["synthetic"] = True
         result["client_cached"] = False
         result["client_cache_age_seconds"] = 0
-        _RESULT_CACHE[display_symbol] = {"timestamp": now, "result": dict(result)}
+        _RESULT_CACHE[cache_key] = {"timestamp": now, "result": dict(result)}
         return jsonify(result)
     except (SchwabError, ValueError) as exc:
         return jsonify({"error": str(exc)}), 400

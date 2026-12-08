@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import requests
+from gex_client.basic_compute import calculate
 
 from gex_client.archive import archive_snapshot, verify_archive_mount
 from gex_client.auth_health import (
@@ -45,22 +45,10 @@ def collect_once(base_url: str, symbol: str, session_id: str) -> None:
     verify_archive_mount()
     request_stamp = datetime.now(NY).isoformat(timespec="microseconds")
     causal_input = fetch_sanitized_snapshot(symbol)
-    compute_url = os.getenv(
-        "FOXCHASE_GEX_API_URL", "https://compute.foxchasetrading.com/api/community"
-    ).rstrip("/")
-    response = requests.post(
-        f"{compute_url}/gex",
-        headers={"X-GEX-Session": session_id, "Accept": "application/json"},
-        json=causal_input,
-        timeout=55,
-    )
+    # Preserve the public call signature. base_url/session_id are legacy inputs;
+    # local basic calculation requires neither a server nor a calculation token.
+    result = calculate(causal_input)
     response_stamp = datetime.now(NY).isoformat(timespec="microseconds")
-    try:
-        result = response.json()
-    except ValueError as exc:
-        raise RuntimeError("local GEX service returned invalid JSON") from exc
-    if not response.ok:
-        raise RuntimeError(str(result.get("error", f"HTTP {response.status_code}")))
     # Presence is transient and is not meaningful in a historical record.
     result.pop("online", None)
     result.pop("client_cached", None)
@@ -169,9 +157,8 @@ def main() -> None:
                     continue
             for symbol in ("SPX", "NDX"):
                 try:
-                    # The calculation service rate-limits each anonymous session.
-                    # Give the independently collected symbols stable, separate
-                    # identities so a successful SPX request cannot throttle NDX.
+                    # Retain stable per-symbol identities for caller compatibility;
+                    # calculation itself is now local.
                     collect_once(args.base_url, symbol, f"{session_id}-{symbol.lower()}")
                     outcome = record_attempt(symbol, True, datetime.now(NY), interval)
                     if outcome["alert"]:
@@ -182,7 +169,7 @@ def main() -> None:
                     if outcome["alert"]:
                         print(f"{datetime.now(NY).isoformat(timespec='seconds')} [GEXAlert] {symbol} collector degraded after repeated failures", flush=True)
                     print(
-                        f"{datetime.now(NY).isoformat(timespec='seconds')} {symbol} failed: {exc}",
+                        f"{datetime.now(NY).isoformat(timespec='seconds')} {symbol} failed: {type(exc).__name__}",
                         flush=True,
                     )
         if args.once:

@@ -47,23 +47,10 @@ def test_collector_archives_computed_result_without_transient_fields(monkeypatch
     monkeypatch.setenv("FOXCHASE_GEX_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("FOXCHASE_GEX_REQUIRED_MOUNT", raising=False)
 
-    class Response:
-        ok = True
-
-        def json(self):
-            return {
-                **computed(),
-                "online": 3,
-                "client_cached": False,
-                "client_cache_age_seconds": 0,
-            }
-
-    captured_headers = {}
-
-    def fake_post(_url, headers, json, timeout):
-        captured_headers.update(headers)
-        assert timeout == 55
-        return Response()
+    def fake_calculate(payload):
+        assert payload['symbol'] == 'SPX'
+        return {**computed(), 'online': 3, 'client_cached': False,
+                'client_cache_age_seconds': 0}
 
     causal_input = {"symbol":"SPX", "spot":7752.5,
                     "expiration_date":datetime.now(NY).date().isoformat(),
@@ -76,12 +63,11 @@ def test_collector_archives_computed_result_without_transient_fields(monkeypatch
         "gex_client.collector.record_authenticated_success",
         lambda: authenticated.append(True),
     )
-    monkeypatch.setattr("gex_client.collector.requests.post", fake_post)
+    monkeypatch.setattr("gex_client.collector.calculate", fake_calculate)
     collect_once("http://127.0.0.1:8765", "SPX", "collector-spx")
 
     saved = snapshot("SPX", datetime.now(NY).date().isoformat(), 0)
     assert authenticated == [True]
-    assert captured_headers["X-GEX-Session"] == "collector-spx"
     assert "online" not in saved
     assert "client_cached" not in saved
 

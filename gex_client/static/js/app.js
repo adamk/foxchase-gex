@@ -26,6 +26,7 @@ const GexAuthorization = (() => {
   return {view, update(value) { status = value; received = performance.now(); render(); }};
 })();
 
+const SYNTHETIC_DATA = typeof document !== "undefined" && document.body?.dataset?.synthetic === "true";
 const CHART_SYMBOLS = ["NDX", "SPX"];
 const SCALE_STORAGE_KEY = "foxchase-gex-scale";
 // The API's chart values are raw "shares per $ move", not millions.
@@ -303,7 +304,7 @@ function renderResult(data, state, historical = false, replay = null) {
   } else {
     $(`chart-status-${state.symbol}`).textContent =
       `${state.symbol} updated ${time || "time unavailable"} ET · ${formatAge(stamp)}`;
-    $(`chart-mode-${state.symbol}`).textContent = "live · local";
+    $(`chart-mode-${state.symbol}`).textContent = SYNTHETIC_DATA ? "synthetic · local" : "live · local";
   }
   $(`expiration-${state.symbol}`).textContent =
     `expiration · ${data.expiration_date || "—"}`;
@@ -315,7 +316,7 @@ function updateGlobalStatus() {
   const historical = CHART_SYMBOLS.filter(symbol => chartStates[symbol].historical);
   setGlobalStatus(historical.length
     ? `${historical.length} chart${historical.length === 1 ? "" : "s"} showing local history`
-    : "live · NDX + SPX · local Schwab data");
+    : SYNTHETIC_DATA ? "synthetic · NDX + SPX · illustrative data" : "live · NDX + SPX · local Schwab data");
 }
 
 async function loadGex(state) {
@@ -475,6 +476,7 @@ async function heartbeat() {
 }
 
 async function checkSetup() {
+  if (SYNTHETIC_DATA) { $("setup-card").hidden = true; return true; }
   try {
     const response = await fetch("/api/setup-status", {cache: "no-store"});
     if (!response.ok) throw new Error("Setup status unavailable");
@@ -583,6 +585,7 @@ function startOperatorAuthStatusRefresh() {
 }
 
 function isMarketRefreshWindow() {
+  if (SYNTHETIC_DATA) return true;
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York", hour12: false,
     weekday: "short", hour: "2-digit", minute: "2-digit"

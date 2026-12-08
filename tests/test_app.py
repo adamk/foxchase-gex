@@ -5,7 +5,7 @@ from pathlib import Path
 app_module = importlib.import_module("gex_client.app")
 
 
-def test_gex_route_connects_sanitized_snapshot_to_private_compute(monkeypatch):
+def test_gex_route_connects_sanitized_snapshot_to_local_calculation(monkeypatch):
     app_module._RESULT_CACHE.clear()
     snapshot = {
         "symbol": "SPX",
