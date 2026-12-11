@@ -169,6 +169,7 @@ def net_gex_fields(result: dict) -> dict:
         value = None
     return {
         "net_gex": value,
+        **({"suspect": True} if result.get("suspect") is True else {}),
         **{key: val if isinstance(val, str) and len(val) <= 80 else None
            for key, val in metadata.items()},
     }

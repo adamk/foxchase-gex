@@ -441,7 +441,7 @@ button:disabled { cursor: wait; opacity: .55; }
 }
 .net-gex h2, .net-gex h3 { margin: 0; }
 .net-gex h2 { font-size: 19px; }
-#net-gex-alignment { color: #e7cb67; font-size: 13px; }
+#net-gex-alignment { color: #aaa; font-weight: 600; font-size: 13px; }
 .net-gex-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -481,3 +481,7 @@ button:disabled { cursor: wait; opacity: .55; }
 @media (max-width: 680px) {
   .net-gex-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+#net-gex-alignment[data-alignment="Aligned Positive"] { color: #27b46e; }
+#net-gex-alignment[data-alignment="Aligned Negative"] { color: #e04b4b; }
+#net-gex-alignment[data-alignment="Divergent"] { color: #d8bf00; }

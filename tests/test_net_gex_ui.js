@@ -29,3 +29,12 @@ assert.equal(live(row(30, 1, {unit: "other"})).incompatible, true);
 assert.equal(live(row(30, 1, {expiration_date: "2025-06-03"})).selected, null);
 assert.equal(live(row(30, 1, {expiration_scope: "all"})).selected, null);
 assert.deepEqual(live(row(30, 4), [row(24, 2), row(25, null), row(0, 1)]).changes, [null, null, 3]);
+
+const {timeline, classifyPair} = require("../gex_client/static/js/net-gex.js");
+const streams = [[row(0, 4), row(3, -2)], [row(1.5, 5), row(3.1, 3, {suspect:true})]];
+const recorded = timeline(streams, "2025-06-02", "historical");
+assert.deepEqual(recorded.map(r => r.state), ["Alignment unavailable","Both positive","Divergent","Alignment unavailable"]);
+assert.equal(timeline(streams, "2025-06-02", "live")[1].state, "Alignment unavailable");
+assert.equal(timeline(streams, "2025-06-03", "historical").length, 0);
+assert.equal(classifyPair(recorded[1].pair,start+90001,"historical").state,"Alignment unavailable");
+assert.equal(timeline([[row(0,1),row(0,2)],[row(0,0)]],"2025-06-02","historical")[0].state,"Alignment unavailable");

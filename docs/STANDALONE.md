@@ -54,3 +54,9 @@ The optional systemd example in `deploy/standalone` is a template only. Substitu
 ## Release boundary
 
 The MIT notice is unchanged. Public badge names are descriptive geometry, not proprietary commercial interpretation. Advanced cross-index intelligence, named profile recognition, structural templates and analytical state are absent. Neither synthetic tests nor basic arithmetic establish live-provider semantics, trading effectiveness or data-redistribution rights.
+
+### Net GEX alignment timeline
+
+The single row shows SPX and NDX alignment at each observed capture time in Eastern Time. Green means both positive, red both negative, and amber divergent. A hollow gray dot marks zero and solid gray marks unavailable. Hover or tap a dot for the recorded values, capture ages and cross-index time difference.
+
+For local history, select the same session on both charts. Moving either slider selects the timeline marker and evaluates the most recent capture from each index at or before that time. Each capture must be within 90 seconds and use compatible calculation metadata. Historical captures can be asynchronous. Live and replay retain the additional 60-second pairing limit. Availability depends on the local archive.
