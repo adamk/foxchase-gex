@@ -1,0 +1,30 @@
+x-runtime: &runtime
+  build: .
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:mode=1777,size=64m
+  volumes:
+    - state:/state
+
+services:
+  dashboard:
+    <<: *runtime
+    ports:
+      - "127.0.0.1:8765:8765"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/', timeout=4).close()"]
+      interval: 30s
+      timeout: 6s
+      start_period: 10s
+      start_interval: 2s
+      retries: 3
+  collector:
+    <<: *runtime
+    profiles: [history]
+    command: ["collector"]
+
+volumes:
+  state:

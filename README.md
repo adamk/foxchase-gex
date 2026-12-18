@@ -2,6 +2,41 @@
 
 This isolated candidate provides local basic SPX/NDX 0DTE calculations in the MIT-licensed self-hosted dashboard and collector. The interactive dashboard no longer sends option-chain inputs to Foxchase infrastructure. Bring only market-data credentials you are authorized to use. This is not a commercial data license or permission to redistribute data.
 
+## Docker Compose quick start
+
+Use Docker with Linux containers and the Compose plugin on x86-64 or ARM64 (including a Raspberry Pi with a 64-bit OS). No host Python installation is needed. Stop any other dashboard using port 8765 first.
+
+```sh
+git clone https://github.com/adamk/foxchase-gex.git
+cd foxchase-gex
+docker compose up -d --build dashboard
+```
+
+Open [the dashboard](http://127.0.0.1:8765). On a fresh installation it starts in **synthetic demo mode** with temporary data. No Schwab login is needed for the demo. This builds locally and does not publish a Docker image.
+
+### Connect your own Schwab Market Data app
+
+Use the developer setup below with the exact callback `https://127.0.0.1`. The browser setup wizard stays disabled in Docker. Run these commands from a private interactive terminal in the repository.
+
+```sh
+docker compose --profile history down
+docker compose run --rm dashboard setup
+docker compose up -d dashboard
+```
+
+Enter the key and secret at the hidden prompts. Open the printed private link in your browser, sign in and paste the entire redirected URL into the hidden prompt even if the page fails to load. Clear the clipboard afterward. Keep the link and callback private. Repeat these commands for reauthorization. Saved credentials are reused. Do not run another collector or desktop login against the same token files.
+
+### Optional recording and maintenance
+
+- Enable the market-hours collector after authorization with `docker compose --profile history up -d --build`. Keep using that profile for updates if recording is enabled.
+- Check status with `docker compose --profile history ps`. The dashboard health check verifies HTTP availability only. Check the data label and capture time separately.
+- Update with `git pull --ff-only` followed by `docker compose up -d --build`. Services restart automatically unless stopped.
+- Stop both services with `docker compose --profile history down`. Retain the named `state` volume. Removing it (including with `down -v`) deletes credentials, tokens and recorded history. Files have restricted permissions but are not encrypted by this app. Protect Docker access, the host disk and backups.
+- The host port is bound to IPv4 loopback. On a remote Docker host, use a private SSH tunnel such as `ssh -N -L 8765:127.0.0.1:8765 user@your-server`, then open the same local address. Keep the port off public networks. The dashboard has no viewer login. Other local users and containers on its Compose network may access the data.
+
+The native Python setup below remains available.
+
+
 ## Presence counter
 
 The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. This candidate keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
