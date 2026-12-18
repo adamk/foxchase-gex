@@ -31,6 +31,7 @@ body {
   width: 7px; height: 7px; border-radius: 50%; background: #27b46e;
   box-shadow: 0 0 8px rgba(39,180,110,.55);
 }
+.presence i { display: inline-block; margin-right: 4px; }
 .presence span { color: #eee; font-variant-numeric: tabular-nums; }
 
 .page { padding: 16px 30px 24px; }
@@ -485,3 +486,20 @@ button:disabled { cursor: wait; opacity: .55; }
 #net-gex-alignment[data-alignment="Aligned Positive"] { color: #27b46e; }
 #net-gex-alignment[data-alignment="Aligned Negative"] { color: #e04b4b; }
 #net-gex-alignment[data-alignment="Divergent"] { color: #d8bf00; }
+
+.community { position: relative; margin-left: 10px; }
+.community summary { cursor: pointer; padding: 10px 0; color: #ddd; }
+.community-settings {
+  position: absolute; z-index: 1100; right: 0; top: 100%;
+  width: min(320px, 88vw); padding: 16px; line-height: 1.45;
+  background: #202020; color: #ccc; border: 1px solid #555;
+  border-radius: 8px; box-shadow: 0 12px 28px #0008;
+}
+.community-settings label { cursor: pointer; color: #fff; }
+.community-settings input { accent-color: #d8a900; }
+.community-settings p:last-child { margin-bottom: 0; }
+@media (max-width: 680px) {
+  .topbar { flex-wrap: wrap; padding: 8px 14px; gap: 4px; }
+  .presence { flex-wrap: wrap; justify-content: space-between; width: 100%; }
+  .community { margin-left: auto; }
+}

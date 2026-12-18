@@ -610,6 +610,68 @@ const chartStates = Object.fromEntries(CHART_SYMBOLS.map(symbol => [symbol, {
 
 if (typeof window !== "undefined") window.GEXReplayHost = { chartStates, renderResult, updateNetGex };
 
+function initCommunityPresence() {
+  const toggle = $("community-opt-in");
+  const count = $("community-count");
+  if (!toggle || !count) return;
+  const key = "foxchase-gex-community-opt-in-v1";
+  let pending = null;
+  let blocked = false;
+  function enabled() {
+    try { return !blocked && localStorage.getItem(key) === "yes"; }
+    catch (_) { return false; }
+  }
+  async function sync() {
+    toggle.checked = enabled();
+    if (!toggle.checked) {
+      pending?.abort();
+      pending = null;
+      count.textContent = "Off";
+      return;
+    }
+    if (pending) return;
+    const current = new AbortController();
+    pending = current;
+    const timeout = setTimeout(() => current.abort(), 8000);
+    if (count.textContent === "Off") count.textContent = "Connecting…";
+    try {
+      const response = await fetch("/api/presence/community", {
+        method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+        headers: {"X-GEX-Session": sessionId, "X-GEX-Community": "opt-in"},
+        signal: current.signal
+      });
+      const data = await response.json();
+      if (!response.ok || !Number.isSafeInteger(data.online) || data.online < 0) throw Error();
+      if (pending === current && enabled()) count.textContent = String(data.online);
+    } catch (_) {
+      if (pending === current && enabled()) count.textContent = "Unavailable";
+    } finally {
+      clearTimeout(timeout);
+      if (pending === current) pending = null;
+    }
+  }
+  toggle.addEventListener("change", () => {
+    try {
+      if (toggle.checked) localStorage.setItem(key, "yes");
+      else localStorage.removeItem(key);
+      blocked = false;
+    } catch (_) {
+      blocked = true;
+      toggle.checked = false;
+      pending?.abort();
+      pending = null;
+      count.textContent = "Storage unavailable";
+      return;
+    }
+    sync();
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === key || event.key === null) sync();
+  });
+  sync();
+  setInterval(sync, 30_000);
+}
+
 function boot() {
   loadOperatorAuthStatus();
   startOperatorAuthStatusRefresh();
@@ -647,6 +709,7 @@ function boot() {
   }
 
   heartbeat();
+  initCommunityPresence();
   Promise.all(CHART_SYMBOLS.map(symbol => loadHistorySessions(chartStates[symbol]))).then(async () => {
     const ready = await checkSetup();
     if (!ready) return;

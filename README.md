@@ -39,9 +39,15 @@ Enter the key and secret at the hidden prompts. Open the printed private link in
 The native Python setup below remains available.
 
 
-## Presence counter
+## Active sessions and optional community reporting
 
-The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. The dashboard keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
+**Local** counts active browser-session IDs, not unique people. The dashboard keeps up to 1,024 IDs in process memory. Restarting resets the count and each worker has its own view. No account, IP address or browser fingerprint is used to calculate this number. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs.
+
+**Community is off by default.** On a live dashboard, open **Community → Include this browser** to see the shared Foxchase count and contribute your active sessions. The choice is saved in localStorage for this dashboard address and browser profile. Uncheck it to stop future reports across tabs. A request already in progress may finish. The synthetic demo and headless collector never report community presence.
+
+While enabled, the dashboard server sends an empty HTTPS POST to the Foxchase community presence endpoint every 30 seconds with an opaque session code derived using a random server-process key. Foxchase receives the server’s network address and normal HTTP metadata, which may appear in access logs. The report excludes browser cookies, account information, credentials, trades and market data. The shared service counts hashed codes. Older clients can also contribute to the count. Local and shared totals overlap.
+
+A session stops counting after 90 seconds by default and a later API request cleans it up. This timeout applies to the count, not to access log retention. Multiple workers or restarts may temporarily overcount sessions. If the service is unreachable, the community count shows **Unavailable** and local calculations continue.
 
 ## Standalone basic calculation and classification
 

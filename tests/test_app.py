@@ -156,3 +156,52 @@ def test_history_routes(monkeypatch, tmp_path):
     result = client.get("/api/history/NDX/2026-08-20/snapshot?index=0")
     assert result.status_code == 200
     assert result.json["historical"] is True
+
+
+def test_community_requires_consent_and_never_forwards_local_data(monkeypatch):
+    m = app_module
+    monkeypatch.setenv("GEX_DATA_PROVIDER", "schwab")
+    client = m.app.test_client()
+    url = "/api/presence/community"
+    sent = []
+
+    def transport(self, req, **kwargs):
+        assert not self.trust_env and not kwargs["allow_redirects"]
+        assert req.url == m._COMMUNITY_PRESENCE and req.method == "POST"
+        assert not req.body and not any(k in req.headers for k in ("Cookie", "Authorization", "Referer"))
+        sent.append(req.headers["X-GEX-Session"])
+        response = m.requests.Response()
+        response.status_code = 200
+        response._content = b'{"metric":"browser_heartbeats","scope":"shared_service","online":7,"extra":"hidden"}'
+        return response
+
+    monkeypatch.setattr(m.requests.Session, "send", transport)
+    h = {"X-GEX-Session": "local-test-code"}
+    assert client.post("/api/presence", headers=h).status_code == 200
+    assert client.get(url).status_code == 405
+    assert client.post(url, headers=h).status_code == 400
+    h.update({"X-GEX-Community": "opt-in", "Authorization": "Test local-only"})
+    assert client.post(url, headers=h, data="unexpected").status_code == 400
+    assert client.post(url, headers={**h,"Sec-Fetch-Site":"cross-site"}).status_code == 400
+    assert not sent
+    for _ in range(2):
+        assert client.post(url, headers=h).json == {"online": 7}
+    client.post(url, headers={**h,"X-GEX-Session":"other"})
+    assert sent[0] == sent[1] != sent[2] and sent[0] != "local-test-code"
+    monkeypatch.setenv("GEX_DATA_PROVIDER", "synthetic")
+    assert client.post(url, headers=h).status_code == 404
+    assert b'community-opt-in' not in client.get("/").data
+    assert len(sent) == 3
+
+
+def test_community_outage_is_local_to_counter(monkeypatch):
+    m = app_module
+    monkeypatch.setenv("GEX_DATA_PROVIDER", "schwab")
+    def offline(*args, **kwargs):
+        raise m.requests.Timeout("private error")
+    monkeypatch.setattr(m.requests.Session, "post", offline)
+    c = m.app.test_client()
+    h = {"X-GEX-Session":"test","X-GEX-Community":"opt-in"}
+    response = c.post("/api/presence/community", headers=h)
+    assert response.status_code == 503 and b"private error" not in response.data
+    assert c.post("/api/presence", headers=h).status_code == 200

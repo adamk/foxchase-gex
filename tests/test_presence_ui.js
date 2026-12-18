@@ -94,6 +94,47 @@ async function main() {
 
   await vm.runInContext(`${dollarHelper}\n${heartbeat}\nheartbeat()`, context);
   assert.equal(activeSessions.textContent, "5");
+  const community = extract(/^function initCommunityPresence\(\) \{[\s\S]*?^\}/m, "community");
+  let tick, changed, storage, calls = 0, fail = false;
+  const prefs = new Map();
+  const box = {addEventListener: (_, fn) => changed = fn};
+  const output = {};
+  const env = {
+    sessionId: "test", AbortController, setTimeout, clearTimeout,
+    setInterval(fn, ms) { tick = fn; assert.equal(ms, 30000); },
+    window: {addEventListener: (_, fn) => storage = fn},
+    localStorage: {getItem: k => prefs.get(k), setItem: (k,v) => prefs.set(k,v), removeItem: k => prefs.delete(k)},
+    $: id => id === "community-opt-in" ? box : output,
+    fetch: async (url, options) => {
+      calls++;
+      assert.equal(url, "/api/presence/community");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.headers["X-GEX-Community"], "opt-in");
+      if (fail) throw Error();
+      return {ok:true, json:async () => ({online:9})};
+    }
+  };
+  const load = () => vm.runInNewContext(community + "\ninitCommunityPresence()", env);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  load();
+  await tick();
+  assert.equal(calls, 0);
+  box.checked = true;
+  changed();
+  await settle();
+  assert.equal(output.textContent, "9");
+  load();
+  await settle();
+  assert.equal(calls, 2);
+  fail = true;
+  await tick();
+  assert.equal(output.textContent, "Unavailable");
+  prefs.clear();
+  storage({key:null});
+  await tick();
+  assert.equal(calls, 3);
+  assert.equal(output.textContent, "Off");
+  assert.equal(activeSessions.textContent, "5");
   console.log("PRESENCE_UI_PASS");
 }
 

@@ -4,15 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Foxchase GEX</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=net-gex">
+  <link rel="stylesheet" href="/static/css/style.css?v=community-1">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
 <body data-local-operator-access="{{ 'true' if local_operator_access else 'false' }}" data-synthetic="{{ 'true' if synthetic_data else 'false' }}">
   {% if synthetic_data %}<div role="status" style="padding:12px;text-align:center;background:#292015;color:#ffd38a">SYNTHETIC DATA ONLY. Illustrative inputs, not market observations.</div>{% endif %}
   <header class="topbar">
     <div class="brand"><span>foxchase</span><strong>gex</strong></div>
-    <div class="presence" aria-live="polite">
-      <i></i> Active browser sessions: <span id="active-sessions">0</span>
+    <div class="presence">
+      <div aria-live="polite"><i></i> Local · Active browser sessions: <span id="active-sessions">0</span></div>
+      {% if not synthetic_data %}
+      <details class="community">
+        <summary>Community · <span id="community-count" role="status">Off</span></summary>
+        <div class="community-settings">
+          <strong>Community session count</strong>
+          <p id="community-info">Every 30 seconds this dashboard sends Foxchase a random session code.
+          Foxchase can see the server’s IP address. Quotes, trades and credentials stay out of the report.</p>
+          <label><input type="checkbox" id="community-opt-in" autocomplete="off" aria-describedby="community-info"> Include this browser</label>
+          <p>Applies to tabs on this dashboard in this browser. Turn off anytime. Sessions normally expire within 90 seconds.</p>
+        </div>
+      </details>
+      {% endif %}
     </div>
   </header>
 
@@ -280,7 +292,7 @@
   </main>
 
   <script src="/static/js/net-gex.js?v=1"></script>
-  <script src="/static/js/app.js?v=net-gex-live-history-1"></script>
+  <script src="/static/js/app.js?v=community-1"></script>
   <script src="/static/js/live-replay.js?v=net-gex-auth-recovery-20261201-1"></script>
 </body>
 </html>

@@ -29,3 +29,12 @@ def test_no_data_files_even_if_named_synthetic(tmp_path,name):
  p=tmp_path/name;p.write_text('{"source":"synthetic"}')
  m={'files':{name:hashlib.sha256(p.read_bytes()).hexdigest()}}
  assert guard.check(tmp_path,m)['status']=='BLOCKED'
+
+
+def test_only_exact_community_presence_declaration_allowed(tmp_path):
+    p = tmp_path/'gex_client'/'app.py'
+    p.parent.mkdir()
+    for suffix in ['presence', 'gex', 'presence?query', 'presence/other']:
+        p.write_text('_COMMUNITY_PRESENCE = "https://compute.foxchasetrading.com/api/community/'+suffix+'"')
+        m = {'files': {'gex_client/app.py': hashlib.sha256(p.read_bytes()).hexdigest()}}
+        assert guard.check(tmp_path, m)['status'] == ('PASS' if suffix == 'presence' else 'BLOCKED')

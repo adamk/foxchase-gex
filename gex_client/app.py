@@ -628,6 +628,45 @@ def gex(symbol: str):
         return jsonify({"error": str(exc)}), 502
 
 
+# This is the only hosted endpoint used by the optional community counter.
+_COMMUNITY_PRESENCE = "https://compute.foxchasetrading.com/api/community/presence"
+_presence_secret = secrets.token_bytes(32)
+
+
+@app.post("/api/presence/community")
+def community_heartbeat():
+    # Never forward request bodies, cookies, browser headers or local identifiers.
+    if os.getenv("GEX_DATA_PROVIDER") == "synthetic":
+        abort(404)
+    if (request.headers.get("X-GEX-Community") != "opt-in"
+            or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or request.content_length or request.args):
+        abort(400)
+    try:
+        local_id = _session_id()
+    except ValueError:
+        abort(400)
+    opaque_id = hmac.digest(_presence_secret, local_id.encode(), "sha256").hex()
+    try:
+        with requests.Session() as client:
+            client.trust_env = False  # no .netrc, proxy or environmental credentials
+            response = client.post(
+                _COMMUNITY_PRESENCE, headers={"X-GEX-Session": opaque_id},
+                timeout=(2, 3), allow_redirects=False,
+            )
+            if response.status_code == 200:
+                payload = response.json()
+                if isinstance(payload, dict):
+                    count = payload.get("online")
+                    if (payload.get("metric") == "browser_heartbeats"
+                            and payload.get("scope") == "shared_service"
+                            and type(count) is int and count >= 0):
+                        return jsonify(online=count)
+    except (requests.RequestException, ValueError):
+        pass
+    return jsonify(error="Community count unavailable"), 503
+
+
 @app.route("/api/presence", methods=["GET", "POST"])
 def presence():
     try:
