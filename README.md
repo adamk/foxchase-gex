@@ -4,6 +4,10 @@ Foxchase GEX is an MIT-licensed dashboard and recorder for SPX and NDX 0DTE gamm
 
 For live data, your installation connects directly to Schwab using your own credentials. The browser loads Plotly from its public CDN. Use only market data you are authorized to access. The software license does not grant market data redistribution rights.
 
+## Upgrading from hosted calculations
+
+If an older installation reports HTTP 410 or a retired calculation service, update to the current self-hosted version. For Docker, follow the update command below and keep the existing state volume. For native installs, update the source and dependencies in your existing environment and restart the dashboard and any active collector. Current installations calculate locally even when community reporting is off. Historical sessions keep their recorded labels.
+
 ## Docker Compose quick start
 
 Use Docker with Linux containers and the Compose plugin on x86-64 or ARM64 (including a Raspberry Pi with a 64-bit OS). No host Python installation is needed. Stop any other dashboard using port 8765 first.
