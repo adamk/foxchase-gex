@@ -21,6 +21,13 @@ services:
       start_period: 10s
       start_interval: 2s
       retries: 3
+  setup-web:
+    <<: *runtime
+    profiles: [setup]
+    restart: "no"
+    command: ["wizard"]
+    ports:
+      - "127.0.0.1:8766:8765"
   collector:
     <<: *runtime
     profiles: [history]
