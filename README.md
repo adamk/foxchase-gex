@@ -4,6 +4,18 @@ Foxchase GEX is an MIT-licensed dashboard and recorder for SPX and NDX 0DTE gamm
 
 For live data, your installation connects directly to Schwab using your own credentials. The browser loads Plotly from its public CDN. Use only market data you are authorized to access. The software license does not grant market data redistribution rights.
 
+## Platform screenshots
+
+The screenshots below show the **hosted Foxchase GEX platform** on December 18, 2026, using recorded production market data. They are provided as a visual reference; the free self-hosted edition uses local basic GEX calculation and terrain rules and **does not include every proprietary hosted feature** shown here. See [Basic terrain rules](docs/BASIC_TERRAIN.md) for the free edition's exact capabilities.
+
+### Net GEX dashboard
+
+![Foxchase GEX live Net GEX view with NDX and SPX charts and gamma structure legend](docs/images/gex-net-gex-dashboard.webp)
+
+### SPX and NDX strike profiles
+
+![Foxchase GEX NDX and SPX gamma exposure by strike with spot markers and session replay sliders](docs/images/gex-strike-profiles.webp)
+
 ## Upgrading from hosted calculations
 
 If an older installation reports HTTP 410 or a retired calculation service, update to the current self-hosted version. For Docker, follow the update command below and keep the existing state volume. For native installs, update the source and dependencies in your existing environment and restart the dashboard and any active collector. Current installations calculate locally even when community reporting is off. Historical sessions keep their recorded labels.
