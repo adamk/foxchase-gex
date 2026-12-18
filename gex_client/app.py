@@ -103,6 +103,48 @@ def _remote_json(method: str, path: str, session_id: str, payload=None):
 
 
 @app.before_request
+def docker_setup_access_gate():
+    """Reject all wizard requests until a local operator unlocks the session."""
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") != "1":
+        return None
+    if request.host not in {"127.0.0.1:8766", "localhost:8766"}:
+        abort(404)
+    if request.path == "/docker-setup/unlock":
+        return None
+    if not (
+        session.get("docker_setup_unlocked") is True
+        and time.time() < float(session.get("docker_setup_until", 0))
+    ):
+        abort(404)
+    return None
+
+
+@app.get("/docker-setup/unlock")
+def docker_setup_unlock():
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") != "1":
+        abort(404)
+    if request.host not in {"127.0.0.1:8766", "localhost:8766"}:
+        abort(404)
+    token = os.getenv("GEX_DOCKER_SETUP_ACCESS_KEY", "")
+    provided = request.args.get("key", "")
+    issued = float(os.getenv("GEX_DOCKER_SETUP_STARTED_AT", "0"))
+    if (
+        len(token) < 43 or len(provided) > 256
+        or time.time() - issued > 1200 or time.time() < issued
+        or not hmac.compare_digest(provided, token)
+    ):
+        abort(404)
+    session.clear()
+    session["docker_setup_unlocked"] = True
+    session["docker_setup_until"] = time.time() + 1800
+    response = redirect("/setup", code=303)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
+
+@app.before_request
 def isolate_synthetic_credentials():
     if os.getenv("GEX_DATA_PROVIDER") == "synthetic" and (
         request.path.startswith(("/setup", "/operator", "/api/operator", "/api/setup"))
@@ -184,6 +226,15 @@ def _valid_csrf() -> bool:
 def _local_setup_request() -> bool:
     if not app.config.get("LOCAL_SETUP_ENABLED"):
         return False
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") == "1":
+        # Host-port forwarding makes the client address a Docker gateway, not
+        # loopback. The separate wizard requires a short-lived bearer unlock
+        # before enabling any existing setup or operator authorization route.
+        return (
+            request.host in {"127.0.0.1:8766", "localhost:8766"}
+            and session.get("docker_setup_unlocked") is True
+            and time.time() < float(session.get("docker_setup_until", 0))
+        )
     try:
         remote_is_loopback = ipaddress.ip_address(request.remote_addr or "").is_loopback
         host = urlsplit(f"//{request.host}").hostname or ""
