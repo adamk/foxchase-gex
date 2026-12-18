@@ -32,6 +32,7 @@ def test_docker_wizard_requires_one_time_unlock(monkeypatch, tmp_path):
         assert response.headers["Location"] == "/setup"
         assert response.headers["Referrer-Policy"] == "no-referrer"
         assert client.get("/setup", base_url=base).status_code == 200
+        assert client.get("/docker-setup/unlock?key=" + "T" * 64, base_url=base).status_code == 404
         assert client.get("/setup", base_url="http://evil.example:8766").status_code in {400, 404}
         with client.session_transaction() as sess:
             sess["docker_setup_until"] = time.time() - 1
