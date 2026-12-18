@@ -4,6 +4,7 @@ import os
 import hmac
 import ipaddress
 import secrets
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -46,6 +47,9 @@ if session_secret is None and local_setup_enabled:
         session_secret = local_setup.get_or_create_session_secret()
     except local_setup.CredentialStoreError:
         session_secret = None
+_DOCKER_UNLOCK_LOCK = threading.Lock()
+_DOCKER_UNLOCK_USED = False
+
 app.config.update(
     SECRET_KEY=session_secret,
     SESSION_COOKIE_NAME="gex_operator_session",
@@ -134,6 +138,11 @@ def docker_setup_unlock():
         or not hmac.compare_digest(provided, token)
     ):
         abort(404)
+    global _DOCKER_UNLOCK_USED
+    with _DOCKER_UNLOCK_LOCK:
+        if _DOCKER_UNLOCK_USED:
+            abort(404)
+        _DOCKER_UNLOCK_USED = True
     session.clear()
     session["docker_setup_unlocked"] = True
     session["docker_setup_until"] = time.time() + 1800
