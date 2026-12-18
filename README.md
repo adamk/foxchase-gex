@@ -44,6 +44,20 @@ docker compose up -d dashboard
 
 Enter the key and secret at the hidden prompts. Open the printed private link in your browser, sign in and paste the entire redirected URL into the hidden prompt even if the page fails to load. Clear the clipboard afterward. Keep the link and callback private. Repeat these commands for reauthorization. Saved credentials are reused. Do not run another collector or desktop login against the same token files.
 
+### Optional Docker browser reauthorization (local host only)
+
+The terminal-based `setup` above remains the default and works without a browser wizard. If you prefer a browser interface, start the **opt-in, temporary** setup service from the Docker host:
+
+```sh
+docker compose --profile setup up --build setup-web
+```
+
+The service prints a **private one-time local URL** in Terminal. Open it on the same computer at `127.0.0.1:8766`, then follow the setup wizard. Existing app credentials are reused; the redirect from Schwab to `https://127.0.0.1` may show a connection error, which is expected. Paste its complete URL into the wizard. The unlock link is valid for 20 minutes and the unlocked browser session for 30 minutes; restart the setup service if either expires. **Stop the setup service with Ctrl-C when finished.** If this is the first authorization and your dashboard was running in synthetic demo mode, restart the dashboard with `docker compose up -d dashboard` to load the new saved credentials.
+
+The wizard is disabled on ordinary Docker dashboard and collector instances. Docker Compose binds its temporary port to the **host's IPv4 loopback only**, and the wizard requires the private, randomly generated unlock URL. It does not authenticate remote viewers or make it safe to publish Docker port 8766 to a network. Do not expose the service through a reverse proxy, share the link, paste OAuth callbacks into logs, or run the wizard on an untrusted host. Someone with Docker or host-admin access can already read the persisted state volume. The printed link can appear in Docker logs, so treat those logs as private and stop the service when done.
+
+This option uses the existing shared `state` volume, including the current credentials and token store. Keep `down -v` **off** all setup commands. Automatic access-token refresh continues as before. If other applications share the same Schwab app/token files, coordinate their authorization first. The terminal workflow remains the fallback.
+
 ### Optional recording and maintenance
 
 - Enable the market-hours collector after authorization with `docker compose --profile history up -d --build`. Keep using that profile for updates if recording is enabled.

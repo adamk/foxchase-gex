@@ -4,6 +4,7 @@ import os
 import hmac
 import ipaddress
 import secrets
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -46,6 +47,9 @@ if session_secret is None and local_setup_enabled:
         session_secret = local_setup.get_or_create_session_secret()
     except local_setup.CredentialStoreError:
         session_secret = None
+_DOCKER_UNLOCK_LOCK = threading.Lock()
+_DOCKER_UNLOCK_USED = False
+
 app.config.update(
     SECRET_KEY=session_secret,
     SESSION_COOKIE_NAME="gex_operator_session",
@@ -100,6 +104,53 @@ def _remote_json(method: str, path: str, session_id: str, payload=None):
             del _PRESENCE[min(_PRESENCE, key=_PRESENCE.get)]
         return 200, {"online": len(_PRESENCE), "ttl_seconds": 90}
     raise ValueError("unsupported local calculation operation")
+
+
+@app.before_request
+def docker_setup_access_gate():
+    """Reject all wizard requests until a local operator unlocks the session."""
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") != "1":
+        return None
+    if request.host not in {"127.0.0.1:8766", "localhost:8766"}:
+        abort(404)
+    if request.path == "/docker-setup/unlock":
+        return None
+    if not (
+        session.get("docker_setup_unlocked") is True
+        and time.time() < float(session.get("docker_setup_until", 0))
+    ):
+        abort(404)
+    return None
+
+
+@app.get("/docker-setup/unlock")
+def docker_setup_unlock():
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") != "1":
+        abort(404)
+    if request.host not in {"127.0.0.1:8766", "localhost:8766"}:
+        abort(404)
+    token = os.getenv("GEX_DOCKER_SETUP_ACCESS_KEY", "")
+    provided = request.args.get("key", "")
+    issued = float(os.getenv("GEX_DOCKER_SETUP_STARTED_AT", "0"))
+    if (
+        len(token) < 43 or len(provided) > 256
+        or time.time() - issued > 1200 or time.time() < issued
+        or not hmac.compare_digest(provided, token)
+    ):
+        abort(404)
+    global _DOCKER_UNLOCK_USED
+    with _DOCKER_UNLOCK_LOCK:
+        if _DOCKER_UNLOCK_USED:
+            abort(404)
+        _DOCKER_UNLOCK_USED = True
+    session.clear()
+    session["docker_setup_unlocked"] = True
+    session["docker_setup_until"] = time.time() + 1800
+    response = redirect("/setup", code=303)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "default-src 'none'"
+    return response
 
 
 @app.before_request
@@ -184,6 +235,15 @@ def _valid_csrf() -> bool:
 def _local_setup_request() -> bool:
     if not app.config.get("LOCAL_SETUP_ENABLED"):
         return False
+    if os.getenv("GEX_DOCKER_SETUP_WIZARD") == "1":
+        # Host-port forwarding makes the client address a Docker gateway, not
+        # loopback. The separate wizard requires a short-lived bearer unlock
+        # before enabling any existing setup or operator authorization route.
+        return (
+            request.host in {"127.0.0.1:8766", "localhost:8766"}
+            and session.get("docker_setup_unlocked") is True
+            and time.time() < float(session.get("docker_setup_until", 0))
+        )
     try:
         remote_is_loopback = ipaddress.ip_address(request.remote_addr or "").is_loopback
         host = urlsplit(f"//{request.host}").hostname or ""

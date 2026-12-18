@@ -1,6 +1,7 @@
 """Container-only launcher. The browser setup wizard stays loopback-only."""
 import os
 import secrets
+import time
 import sys
 import tempfile
 import warnings
@@ -43,6 +44,24 @@ def serve():
 
 def main(command):
     os.umask(0o077)
+    if command == "wizard":
+        # An explicit, opt-in Compose profile only; never enable this on the
+        # ordinary dashboard or collector service.
+        access_key = secrets.token_urlsafe(48)
+        os.environ.update(
+            GEX_ENV="local",
+            GEX_LOCAL_SETUP_ENABLED="1",
+            GEX_DOCKER_SETUP_WIZARD="1",
+            GEX_DOCKER_SETUP_ACCESS_KEY=access_key,
+            GEX_DOCKER_SETUP_STARTED_AT=str(time.time()),
+            PYTHON_DOTENV_DISABLED="1",
+            GEX_DATA_PROVIDER="schwab",
+        )
+        print("\nDocker Schwab setup: open this private local link in your browser:", flush=True)
+        print("http://127.0.0.1:8766/docker-setup/unlock?key=" + access_key, flush=True)
+        print("The link expires after 20 minutes. Stop this service when finished.\n", flush=True)
+        serve()
+        return
     os.environ.update(GEX_ENV="production", GEX_LOCAL_SETUP_ENABLED="0",
                       PYTHON_DOTENV_DISABLED="1", GEX_DATA_PROVIDER="schwab")
     if command == "setup":
@@ -52,7 +71,7 @@ def main(command):
             raise SystemExit("Setup failed. Check credentials and retry with a new callback.") from None
         return
     if command not in ("dashboard", "collector"):
-        raise SystemExit("Use dashboard, setup or collector.")
+        raise SystemExit("Use dashboard, setup, wizard or collector.")
     config = Path(os.environ["FOXCHASE_GEX_CONFIG_DIR"])
     if not (config / "schwab_credentials.json").exists():
         if command == "collector":
