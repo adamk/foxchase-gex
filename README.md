@@ -1,6 +1,8 @@
 # Foxchase GEX: free self-hosted edition
 
-This isolated candidate provides local basic SPX/NDX 0DTE calculations in the MIT-licensed self-hosted dashboard and collector. The interactive dashboard no longer sends option-chain inputs to Foxchase infrastructure. Bring only market-data credentials you are authorized to use. This is not a commercial data license or permission to redistribute data.
+Foxchase GEX is an MIT-licensed dashboard and recorder for SPX and NDX 0DTE gamma exposure. Both Docker and native Python installations calculate GEX on your own machine. The [calculation code](gex_client/basic_compute.py) and [terrain rules](gex_client/basic_terrain.py) are public. No Foxchase server or subscription is required.
+
+For live data, your installation connects directly to Schwab using your own credentials. The browser loads Plotly from its public CDN. Use only market data you are authorized to access. The software license does not grant market data redistribution rights.
 
 ## Docker Compose quick start
 
@@ -39,15 +41,15 @@ The native Python setup below remains available.
 
 ## Presence counter
 
-The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. This candidate keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
+The displayed count is active browser-session IDs, not unique people. The browser stores a random ID in sessionStorage. New tabs and incognito contexts can create separate IDs. Heartbeats run every 30 seconds; records expire after 90 seconds by default and a later API request cleans it up. No account, IP address, fingerprint or persistent identity is collected by this counter. The dashboard keeps at most 1,024 session IDs in local process memory, not a shared remote database; restarting resets the count. Multi-worker counts are not authoritative.
 
 ## Standalone basic calculation and classification
 
 The interactive dashboard and headless collector calculate basic GEX locally. Charts, NET GEX, signed changes, basic sign alignment, terrain badges, local history and replay remain available without a Foxchase calculation service. Old archives retain their original labels.
 
-Fresh badges use transparent sign and ordering rules from the public legend. They are not the proprietary commercial classifier and are not claimed to produce identical labels to the former private service. Read [basic terrain rules](docs/BASIC_TERRAIN.md) for exact definitions and unavailable states.
+New captures use the [documented terrain rules](docs/BASIC_TERRAIN.md). Older recordings may show different labels because replay preserves the original classification.
 
-Basic calculation uses supplied gamma × open interest × contract multiplier, calls positive and puts negative, aggregated by strike. Existing chart scaling is retained: SPX 0.0065 and NDX 2.5. These chart-scaled values are not directly comparable across indices and do not prove dealer positioning. Missing gamma is rejected; zero gamma/open interest is skipped. No implied-volatility fallback, gamma-flip estimate, predictive score or proprietary structural recognition is included. Actual-provider behavior has not been newly qualified.
+For each strike, the calculator multiplies each contract’s supplied gamma by open interest and the contract multiplier, then subtracts put exposure from call exposure. The chart scales SPX by 0.0065 and NDX by 2.5. These values are not directly comparable across indices and do not establish dealer positioning. The calculator rejects missing gamma and skips contracts with zero gamma or zero open interest.
 
 See [standalone operation](docs/STANDALONE.md) for installation, credential boundaries, headless capture and archive compatibility.
 
@@ -60,10 +62,6 @@ python -m gex_client.synthetic_demo --port 8765
 ```
 
 Open http://127.0.0.1:8765. The preview uses an empty temporary configuration/archive namespace, disables dotenv loading and brokerage authorization endpoints, and never calls the provider adapter. Inputs are deterministic for a selected symbol and current Eastern date. The browser loads the existing Plotly library from its public CDN; it does not contact a market-data provider. Synthetic data is prominently labeled. Stop with Ctrl-C; temporary state is deleted. Do not expose this development server publicly.
-
-## Free and forthcoming commercial editions
-
-The free MIT source and existing licensing rights remain available. Free scope includes basic profiles, spot, net GEX, signed changes, sign alignment, existing badge presentation and replay. The separately maintained commercial product adds proprietary joint terrain interpretation, Combined Foxchase Read, named structural profiles, opening overlays and structural evolution. Managed access and commercial data remain subject to separate authorization. No commercial landing-page link, signup, payment or customer access is activated here.
 
 ## 1. Create a Schwab developer app
 
@@ -233,7 +231,7 @@ versions. Alignment compares signs only when both captures are from the same
 Eastern session and view mode and are within one minute of each other.
 Neither polarity nor alignment is a trading signal.
 
-The candidate dashboard calculates basic GEX locally. Local archive
+The dashboard calculates basic GEX locally. Local archive
 views use already stored results and do not send archives elsewhere.
 Recorded replay distinguishes hash-verified archive records from ordinary
 local history reads. Live values older than 90 seconds are labeled stale and
