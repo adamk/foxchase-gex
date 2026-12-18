@@ -57,9 +57,9 @@ def main(command):
             PYTHON_DOTENV_DISABLED="1",
             GEX_DATA_PROVIDER="schwab",
         )
-        print("\\nDocker Schwab setup: open this private local link in your browser:", flush=True)
+        print("\nDocker Schwab setup: open this private local link in your browser:", flush=True)
         print("http://127.0.0.1:8766/docker-setup/unlock?key=" + access_key, flush=True)
-        print("The link expires after 20 minutes. Stop this service when finished.\\n", flush=True)
+        print("The link expires after 20 minutes. Stop this service when finished.\n", flush=True)
         serve()
         return
     os.environ.update(GEX_ENV="production", GEX_LOCAL_SETUP_ENABLED="0",
