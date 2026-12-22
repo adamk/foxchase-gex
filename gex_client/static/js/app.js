@@ -26,6 +26,7 @@ const GexAuthorization = (() => {
   return {view, update(value) { status = value; received = performance.now(); render(); }};
 })();
 
+const COLLECTOR_ONLY = typeof document !== "undefined" && document.body?.dataset?.collectorOnly === "true";
 const SYNTHETIC_DATA = typeof document !== "undefined" && document.body?.dataset?.synthetic === "true";
 const CHART_SYMBOLS = ["NDX", "SPX"];
 const SCALE_STORAGE_KEY = "foxchase-gex-scale";
@@ -289,6 +290,10 @@ function updateNetGex(state, data = null, points = [], mode = "live") {
 }
 
 function renderResult(data, state, historical = false, replay = null) {
+  clearTimeout(state.collectorExpiry);
+  const chart = $(`gexChart-${state.symbol}`);
+  if (chart) chart.hidden = false;
+  state.collectorUnavailable = false;
   state.data = data;
   state.historical = historical;
   renderClassification(data, state);
@@ -304,7 +309,17 @@ function renderResult(data, state, historical = false, replay = null) {
   } else {
     $(`chart-status-${state.symbol}`).textContent =
       `${state.symbol} updated ${time || "time unavailable"} ET · ${formatAge(stamp)}`;
-    $(`chart-mode-${state.symbol}`).textContent = SYNTHETIC_DATA ? "synthetic · local" : "live · local";
+    $(`chart-mode-${state.symbol}`).textContent = SYNTHETIC_DATA ? "synthetic · local" :
+      data.collector_snapshot ? "collector · local" : "live · local";
+    if (data.collector_snapshot) {
+      const remaining = 120000 - Math.max(Date.now() - Date.parse(stamp), data.client_cache_age_seconds * 1000);
+      state.collectorExpiry = setTimeout(() => {
+        if (state.data === data && !state.historical) {
+          clearCollectorChart(state);
+          showChartError(state, "Fresh collector data unavailable.");
+        }
+      }, Math.max(0, remaining));
+    }
   }
   $(`expiration-${state.symbol}`).textContent =
     `expiration · ${data.expiration_date || "—"}`;
@@ -312,11 +327,29 @@ function renderResult(data, state, historical = false, replay = null) {
   showChartError(state);
 }
 
+function clearCollectorChart(state) {
+  clearTimeout(state.collectorExpiry);
+  state.data = null;
+  state.collectorUnavailable = true;
+  const chart = $(`gexChart-${state.symbol}`);
+  if (chart) chart.hidden = true;
+  clearClassification(state.symbol);
+  updateNetGex(state);
+  $(`chart-mode-${state.symbol}`).textContent = "collector · unavailable";
+  $(`chart-status-${state.symbol}`).textContent = "waiting for fresh data";
+  updateGlobalStatus();
+}
+
 function updateGlobalStatus() {
+  if (CHART_SYMBOLS.some(symbol => chartStates[symbol].collectorUnavailable)) {
+    setGlobalStatus("waiting for fresh collector data");
+    return;
+  }
   const historical = CHART_SYMBOLS.filter(symbol => chartStates[symbol].historical);
   setGlobalStatus(historical.length
     ? `${historical.length} chart${historical.length === 1 ? "" : "s"} showing local history`
-    : SYNTHETIC_DATA ? "synthetic · NDX + SPX · illustrative data" : "live · NDX + SPX · local Schwab data");
+    : SYNTHETIC_DATA ? "synthetic · NDX + SPX · illustrative data" :
+      COLLECTOR_ONLY ? "NDX + SPX · local collector" : "live · NDX + SPX · local Schwab data");
 }
 
 async function loadGex(state) {
@@ -325,7 +358,7 @@ async function loadGex(state) {
   state.loadInFlight = true;
   const epoch = state.historyEpoch;
   $(`chart-status-${state.symbol}`).textContent =
-    `loading ${state.symbol} from local Schwab connection…`;
+    COLLECTOR_ONLY ? `reading ${state.symbol} from collector…` : `loading ${state.symbol} from local Schwab connection…`;
   showChartError(state);
   try {
     const response = await fetch(`/api/gex/${state.symbol}`, {
@@ -335,10 +368,16 @@ async function loadGex(state) {
     if (!response.ok) throw new Error(data.error || "GEX request failed");
     if (epoch === state.historyEpoch && !$(`history-session-${state.symbol}`)?.value &&
         !(typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol)))
-      renderResult(data, state, false);
+      renderResult(data, state, false, COLLECTOR_ONLY ?
+        {mode: "live", points: window.GEXLiveReplay?.states[state.symbol]?.points || []} : null);
   } catch (error) {
     if (epoch !== state.historyEpoch || $(`history-session-${state.symbol}`)?.value ||
         (typeof window !== "undefined" && window.GEXLiveReplay?.ownsChart(state.symbol))) return;
+    if (COLLECTOR_ONLY || state.data?.collector_snapshot) {
+      clearCollectorChart(state);
+      showChartError(state, error.message);
+      return;
+    }
     updateNetGex(state);
     clearClassification(state.symbol);
     showChartError(state, error.message);
@@ -608,7 +647,7 @@ const chartStates = Object.fromEntries(CHART_SYMBOLS.map(symbol => [symbol, {
   autoEdge: null
 }]));
 
-if (typeof window !== "undefined") window.GEXReplayHost = { chartStates, renderResult, updateNetGex };
+if (typeof window !== "undefined") window.GEXReplayHost = { chartStates, renderResult, updateNetGex, collectorOnly: COLLECTOR_ONLY, loadGex };
 
 function initCommunityPresence() {
   const toggle = $("community-opt-in");

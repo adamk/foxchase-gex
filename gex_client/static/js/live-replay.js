@@ -132,6 +132,12 @@
   async function draw(symbol, point) {
     const state = states[symbol];
     if (!point || inHistory(symbol)) return;
+    if (host.collectorOnly && state.mode === "live") {
+      // Leaving replay must revalidate freshness, even for the newest point.
+      ++requestEpoch[symbol];
+      rendered[symbol] = null;
+      return host.loadGex(host.chartStates[symbol]);
+    }
     const renderKey = state.mode + ":" + point.captured_at;
     if (rendered[symbol] === renderKey && host.chartStates[symbol].data) return;
     const epoch = ++requestEpoch[symbol];
@@ -189,7 +195,7 @@
       }
       updateControls(symbol);
       const selected = state.selected();
-      if (selected && state.mode === "live") {
+      if (selected && state.mode === "live" && !host.collectorOnly) {
         if (rendered[symbol] !== "live:" + selected.captured_at) await draw(symbol, selected);
         else updateControls(symbol);
       }
@@ -241,7 +247,7 @@
   }
   window.GEXLiveReplay = {
     ownsChart: symbol => !inHistory(symbol) && ((states[symbol]?.points.length || 0) > 0 &&
-      (states[symbol].mode === "replay" || rendered[symbol] !== null) || states[symbol]?.authRequired === true),
+      (states[symbol].mode === "replay" || (!host.collectorOnly && rendered[symbol] !== null)) || states[symbol]?.authRequired === true),
     refreshAll, refreshSymbol, syncSymbol, states
   };
   document.addEventListener?.("visibilitychange", () => {

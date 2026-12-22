@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import stat
 from datetime import datetime, timezone
@@ -94,6 +95,8 @@ def _records(symbol: str, now: datetime | None = None) -> tuple[str, list[dict]]
                     continue
                 seen[captured_at] = digest
                 rows.append({"cursor": index, "captured_at": captured_at,
+                             "provider": (record.get("provenance") or {}).get("provider")
+                             if isinstance(record.get("provenance"), dict) else None,
                              "record_sha256": digest,
                              "frame_content_hash": record["frame_content_hash"],
                              "result": result})
@@ -104,6 +107,37 @@ def _records(symbol: str, now: datetime | None = None) -> tuple[str, list[dict]]
     except OSError as exc:
         raise ReplayUnavailable("replay archive unavailable") from exc
     return day, rows
+
+
+def latest_collector_result(symbol: str) -> dict:
+    """Read only today's verified calculation. Never fetch, recompute or redate it."""
+    now = _now()
+    day, rows = _records(symbol, now)
+    if not rows:
+        raise ReplayUnavailable("no collector frames")
+
+    def captured(row):
+        return datetime.fromisoformat(row["captured_at"].replace("Z", "+00:00"))
+
+    row = max(rows, key=captured)
+    age = (_now() - captured(row)).total_seconds()
+    result = row["result"]
+
+    def finite(value):
+        return type(value) in (float, int) and math.isfinite(value)
+
+    if (not 0 <= age < 120 or row["provider"] != "Schwab"
+            or result.get("display_symbol") != symbol or result.get("symbol") != "$" + symbol
+            or result.get("expiration_date") != day or result.get("synthetic")
+            or result.get("source") != "local_basic_compute"
+            or not finite(result.get("spot")) or result["spot"] <= 0
+            or not result["strikes"]
+            or any(not isinstance(item, dict) or not finite(item.get("strike"))
+                   or item["strike"] <= 0 or not finite(item.get("gex"))
+                   for item in result["strikes"])):
+        raise ReplayUnavailable("collector result unavailable")
+    return dict(result, captured_at=row["captured_at"], collector_snapshot=True,
+                client_cached=True, client_cache_age_seconds=round(age, 3))
 
 
 def timeline(symbol: str, after: str | None = None, *, now: datetime | None = None) -> dict:

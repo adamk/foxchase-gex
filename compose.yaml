@@ -12,6 +12,8 @@ x-runtime: &runtime
 services:
   dashboard:
     <<: *runtime
+    environment:
+      FOXCHASE_GEX_DASHBOARD_SOURCE: ${FOXCHASE_GEX_DASHBOARD_SOURCE-direct}
     ports:
       - "127.0.0.1:8765:8765"
     healthcheck:

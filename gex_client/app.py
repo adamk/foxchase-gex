@@ -318,7 +318,9 @@ def _hosted_authorization_response_error(value: str) -> str | None:
 
 @app.get("/")
 def dashboard():
-    if _local_setup_request() and os.getenv("GEX_DATA_PROVIDER", "schwab") != "synthetic" and not _setup_status_payload()["ready"]:
+    if (_local_setup_request() and _dashboard_source() == "direct"
+            and os.getenv("GEX_DATA_PROVIDER", "schwab") != "synthetic"
+            and not _setup_status_payload()["ready"]):
         return redirect("/setup", code=303)
     local_operator_access = _local_setup_request()
     operator_authenticated = (
@@ -346,6 +348,7 @@ def dashboard():
         operator_authenticated=operator_authenticated,
         operator_reauthorization_pending=operator_reauthorization_pending,
         operator_csrf_token=operator_csrf_token,
+        collector_only=_dashboard_source() == "collector",
         synthetic_data=os.getenv("GEX_DATA_PROVIDER", "schwab") == "synthetic",
         operator_reauthorization_notice=reauthorization_notice,
         schwab_connected=connected_notice,
@@ -580,11 +583,20 @@ def health():
     return jsonify({"ok": True, "service": "foxchase-gex-local-client"})
 
 
+def _dashboard_source() -> str:
+    if os.getenv("GEX_DATA_PROVIDER", "schwab") != "schwab":
+        return "direct"
+    return os.getenv("FOXCHASE_GEX_DASHBOARD_SOURCE", "direct").strip().lower()
+
+
 @app.get("/api/setup-status")
 def setup_status():
     """Report only whether local OAuth inputs exist; never return their values."""
     if not _local_setup_request():
         abort(404)
+    if _dashboard_source() == "collector":
+        # A read-only dashboard does not need a second set of credentials.
+        return jsonify(ready=True, dashboard_source="collector")
     return jsonify(_setup_status_payload())
 
 
@@ -595,6 +607,27 @@ def gex(symbol: str):
         display_symbol = symbol.upper().strip()
         if display_symbol not in {"SPX", "NDX"}:
             return jsonify({"error": "supported symbols are SPX and NDX"}), 400
+
+        # Decide before the direct cache. Missing frames must never trigger
+        # a second chain request, even during a collector outage.
+        source = _dashboard_source()
+        if source == "collector":
+            started = time.monotonic()
+            try:
+                result = live_replay.latest_collector_result(display_symbol)
+            except (OSError, ValueError, OverflowError, RecursionError):
+                result = None
+            app.logger.info(
+                "dashboard source=collector symbol=%s outcome=%s age_s=%s read_ms=%d upstream=0",
+                display_symbol, "hit" if result else "unavailable",
+                result["client_cache_age_seconds"] if result else "-",
+                (time.monotonic() - started) * 1000,
+            )
+            response = jsonify(result or {"error": "Fresh collector data unavailable."})
+            response.headers["Cache-Control"] = "no-store"
+            return response, 200 if result else 503
+        if source != "direct":
+            return jsonify(error="Invalid dashboard source."), 503
 
         now = time.time()
         cache_key = (os.getenv("GEX_DATA_PROVIDER", "schwab"), display_symbol)
