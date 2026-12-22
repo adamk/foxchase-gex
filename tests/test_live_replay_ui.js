@@ -194,3 +194,38 @@ const debounce = () => new Promise(resolve => setTimeout(resolve, 75));
   }
   console.log("LIVE_REPLAY_UI_PASS");
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Collector-only live charts expire even when the next refresh never returns.
+{
+  const nodes = new Map();
+  const timers = new Map();
+  const get = id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: "", classList: {add() {}, remove() {}}
+    });
+    return nodes.get(id);
+  };
+  const scope = {
+    window: {}, Plotly: {react() {}}, setInterval() {},
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(id) { timers.delete(id); }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../gex_client/static/js/app.js"), "utf8"), scope);
+  scope.document = {getElementById: get};
+  const app = scope.window.GEXReplayHost;
+  const state = app.chartStates.SPX;
+  const frame = {spot: 6800, strikes: [{strike: 6800, gex: 1}],
+    captured_at: new Date().toISOString(), collector_snapshot: true,
+    client_cache_age_seconds: 110};
+  app.renderResult(frame, state);
+  assert.equal(timers.get(state.collectorExpiry), 10000);
+  state.collectorExpiry();
+  assert.equal(state.data, null);
+  assert.equal(get("gexChart-SPX").hidden, true);
+  app.renderResult(frame, state);
+  assert.equal(get("gexChart-SPX").hidden, false);
+  const stale = state.collectorExpiry;
+  app.renderResult({spot: 6800, strikes: [], historical_date: day}, state, true);
+  assert.equal(timers.has(stale), false);
+  assert.equal(state.historical, true);
+}

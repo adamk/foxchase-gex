@@ -202,6 +202,22 @@ are documented in [`deploy/PRODUCTION_UI.md`](deploy/PRODUCTION_UI.md). The
 deployment script requires an exact production UI baseline, creates a
 timestamped rollback backup, and never writes root-level `/SHA256SUMS`.
 
+## Use one collector for multiple dashboard windows
+
+By default, the dashboard requests its own chains. If a local collector is
+already recording both symbols, set `FOXCHASE_GEX_DASHBOARD_SOURCE=collector`
+in the dashboard environment and point `FOXCHASE_GEX_DATA_DIR` at the same
+trusted archive. With Compose, set the source before starting the dashboard
+and enable the history profile. The collector still owns the Schwab connection.
+
+In this mode ordinary chart refreshes read the newest complete schema-v2
+calculation for each symbol and show the original capture time. Missing,
+invalid or expired frames (120 seconds or older) produce HTTP 503 without
+falling back to the provider. Check the dashboard's INFO logs for collector
+hits, age and read duration. This is display data only. The archive must
+be protected from untrusted writers. Set the source to `direct` to restore
+independent dashboard requests. Synthetic mode is separate.
+
 ## Local historical archive
 
 Set `FOXCHASE_GEX_DATA_DIR` to the directory where historical snapshots should

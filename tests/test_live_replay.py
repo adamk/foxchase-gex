@@ -113,3 +113,76 @@ def test_live_replay_slider_dom():
                             timeout=10, check=False)
     assert result.returncode == 0, result.stderr
     assert "LIVE_REPLAY_UI_PASS" in result.stdout
+
+
+@pytest.fixture
+def collector_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("FOXCHASE_GEX_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("FOXCHASE_GEX_DASHBOARD_SOURCE", "collector")
+    monkeypatch.setenv("GEX_DATA_PROVIDER", "schwab")
+    monkeypatch.setattr(live_replay, "_now", lambda: DAY)
+    monkeypatch.setattr(app_module, "fetch_sanitized_snapshot",
+                        lambda *_: pytest.fail("unexpected upstream request"))
+    monkeypatch.setattr(app_module, "_RESULT_CACHE", {})
+    monkeypatch.setitem(app_module.app.config, "LOCAL_SETUP_ENABLED", True)
+    client = app_module.app.test_client()
+    client.environ_base["HTTP_X_GEX_SESSION"] = "dashboard"
+    return client
+
+
+def dashboard_frame(symbol, minute=59, provider="Schwab", **changes):
+    from gex_client.basic_compute import calculate
+    stamp = DAY.replace(hour=9, minute=minute)
+    causal = {"symbol": symbol, "spot": 6800, "expiration_date": "2026-10-02",
+              "contracts": [{"option_type": "CALL", "strike": 6800, "gamma": 0.002,
+                             "open_interest": 120, "multiplier": 100}]}
+    result = calculate(causal, now=stamp)
+    result.update(changes)
+    return archive_snapshot(symbol, result, stamp, causal_input=causal,
+                            provenance={"provider": provider})
+
+
+@pytest.mark.parametrize("symbol", ["SPX", "NDX"])
+def test_collector_dashboard_reuses_latest_without_repricing(collector_client, symbol, monkeypatch):
+    client = collector_client
+    monkeypatch.setattr(app_module, "_setup_status_payload", lambda: pytest.fail("credential lookup"))
+    assert b'data-collector-only="true"' in client.get("/", base_url="http://127.0.0.1:8765").data
+    assert client.get("/api/setup-status", base_url="http://127.0.0.1:8765").json["ready"]
+    path = dashboard_frame(symbol)
+    dashboard_frame(symbol, 57, spot=6700)  # Older backfill appended last.
+    with path.open("ab") as stream:
+        stream.write(b'{"partial":')
+    url = "/api/gex/" + symbol
+    for _ in range(3):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        result = response.json
+        assert result["spot"] == 6800 and result["display_symbol"] == symbol
+        assert result["collector_snapshot"] and result["client_cache_age_seconds"] == 60
+        assert result["captured_at"] == result["updated_at"]
+        assert "causal_input" not in result and "contracts" not in result
+    monkeypatch.setattr(live_replay, "_now", lambda: DAY.replace(minute=1))
+    assert client.get(url).status_code == 503  # No rolling extension on refresh.
+
+
+@pytest.mark.parametrize("changes", [{"provider": "demo"}, {"synthetic": True}, {"spot": 0},
+                                     {"expiration_date": "2026-10-01"}, {"strikes": []},
+                                     {"minute": 58}, {"source": "synthetic"}])
+def test_collector_dashboard_fails_closed(collector_client, changes):
+    dashboard_frame("SPX", **changes)
+    response = collector_client.get("/api/gex/SPX")
+    assert response.status_code == 503
+    assert response.json == {"error": "Fresh collector data unavailable."}
+
+
+def test_collector_dashboard_no_direct_cache_or_fallback(collector_client, monkeypatch):
+    import time
+    app_module._RESULT_CACHE[("schwab", "SPX")] = {"timestamp": time.time(), "result": {}}
+    url = "/api/gex/SPX"
+    assert collector_client.get(url).status_code == 503
+    path = dashboard_frame("SPX")
+    path.write_bytes(path.read_bytes().replace(b"6800", b"6801"))
+    assert collector_client.get(url).status_code == 503
+    monkeypatch.setenv("FOXCHASE_GEX_DASHBOARD_SOURCE", "collector-typo")
+    assert collector_client.get(url).status_code == 503
